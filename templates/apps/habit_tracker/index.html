@@ -134,6 +134,37 @@
                     </option>
                 </select>
             </div>
+            {% if editing %}
+            <fieldset class="rounded-lg border border-slate-200 p-4">
+                <legend class="px-1 text-sm font-semibold text-slate-700">
+                    Completion percentage
+                </legend>
+                <label class="flex cursor-pointer items-center gap-3 text-sm font-semibold text-slate-700">
+                    <input type="checkbox"
+                           name="completion_rate_enabled"
+                           value="on"
+                           {% if form.completion_rate_enabled %}checked{% endif %}
+                           class="h-4 w-4 rounded border-slate-300 text-blue-950">
+                    Show completion percentage on the dashboard
+                </label>
+                <label for="completion-rate-periods"
+                       class="mt-4 flex flex-col gap-2 text-sm font-semibold text-slate-700">
+                    Number of past frequency periods
+                    <input id="completion-rate-periods"
+                           name="completion_rate_periods"
+                           type="number"
+                           min="1"
+                           step="1"
+                           required
+                           value="{{ form.completion_rate_periods }}"
+                           class="w-36 rounded-lg border border-slate-300 px-4 py-2.5 font-normal">
+                </label>
+                <p class="mt-1 text-sm text-slate-500">
+                    The number counts days for daily habits, weeks for weekly habits, and months for monthly habits.
+                    Skipped or unfinished periods do not affect the percentage.
+                </p>
+            </fieldset>
+            {% endif %}
             <div>
                 <label for="habit-description"
                        class="mb-2 block text-sm font-semibold text-slate-700">

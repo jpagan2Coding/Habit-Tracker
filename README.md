@@ -30,6 +30,15 @@ uv run python app.py
 
 Then open [http://localhost:5000](http://localhost:5000).
 
+## Optional Habit Completion Percentage
+
+Edit a habit to enable its completion percentage and choose how many recent
+frequency periods to include. Daily habits use days, weekly habits use weeks,
+and monthly habits use months. A period only counts as complete when its target
+is met; fully skipped periods, full-break periods, and the current unfinished
+period are excluded from the percentage. This setting does not change the
+habit's normal tracking.
+
 ## Push Reminder Setup
 
 Reminders use Web Push and require HTTPS (except localhost), a browser that

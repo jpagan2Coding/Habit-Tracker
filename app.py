@@ -48,6 +48,7 @@ from progress import (
     current_break,
     current_period_progress,
     habit_streak,
+    habit_completion_rate,
     habit_summary,
     period_start,
     target_on,
@@ -572,6 +573,13 @@ def habit_dashboard():
         habit["upcoming"] = bool(start_date) and start_date > today
         if start_date:
             habit["start_label"] = date.fromisoformat(start_date).strftime("%B %d, %Y")
+        habit["completion_rate_enabled"] = bool(habit.get("completion_rate_enabled", False))
+        if habit["completion_rate_enabled"]:
+            habit["completion_rate"] = habit_completion_rate(
+                habit,
+                today_date,
+                habit.get("completion_rate_periods", 7),
+            )
 
     try:
         progress_period = int(request.args.get("period", 7))
@@ -2230,6 +2238,8 @@ def edit_habit(habit_id):
         "when_missed": habit.get("when_missed") or "fail",
         "reminder_weekdays": habit.get("reminder_weekdays") or [],
         "reminder_month_day": habit.get("reminder_month_day") or "",
+        "completion_rate_enabled": habit.get("completion_rate_enabled", False),
+        "completion_rate_periods": str(habit.get("completion_rate_periods", 7)),
     }
 
     if request.method == "POST":
@@ -2237,8 +2247,19 @@ def edit_habit(habit_id):
         form = {
             key: request.form.get(key, "").strip()
             for key in form
-            if key not in ("reminder_weekdays",)
+            if key not in ("reminder_weekdays", "completion_rate_enabled")
         }
+        form["completion_rate_enabled"] = request.form.get("completion_rate_enabled") == "on"
+        form["completion_rate_periods"] = request.form.get(
+            "completion_rate_periods",
+            str(habit.get("completion_rate_periods", 7)),
+        ).strip()
+        try:
+            completion_rate_periods = int(form["completion_rate_periods"])
+        except ValueError:
+            completion_rate_periods = 0
+        if completion_rate_periods < 1:
+            errors.append("Enter a whole number of 1 or more for the completion percentage.")
         form["reminder_weekdays"] = request.form.getlist("reminder_weekdays")
         form["reminder_enabled"] = request.form.get("reminder_enabled") == "on"
         if form["frequency"] == habit.get("frequency"):
@@ -2247,7 +2268,7 @@ def edit_habit(habit_id):
             if "reminder_month_day" not in request.form:
                 form["reminder_month_day"] = habit.get("reminder_month_day") or ""
 
-        errors, target = _validate_habit_form(
+        form_errors, target = _validate_habit_form(
             form,
             max_name_length=100,
             allow_legacy_schedule=(
@@ -2255,6 +2276,7 @@ def edit_habit(habit_id):
                 and "reminder_month_day" not in request.form
             ),
         )
+        errors.extend(form_errors)
         start_date, start_date_error = _parse_start_date(
             form["start_date"], today, current=habit.get("start_date")
         )
@@ -2296,6 +2318,8 @@ def edit_habit(habit_id):
                         "reminder_weekdays": form["reminder_weekdays"],
                         "reminder_month_day": form["reminder_month_day"],
                         **target_updates,
+                        "completion_rate_enabled": form["completion_rate_enabled"],
+                        "completion_rate_periods": completion_rate_periods,
                     }
                 },
             )

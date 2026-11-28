@@ -377,6 +377,28 @@ def habit_periods(habit, today):
     return periods
 
 
+def habit_completion_rate(habit, today, period_count=7):
+    """Measure successful frequency periods, excluding skipped and unfinished periods."""
+    try:
+        period_count = int(period_count)
+    except (TypeError, ValueError) as error:
+        raise ValueError("period_count must be a positive whole number") from error
+    if period_count < 1:
+        raise ValueError("period_count must be a positive whole number")
+
+    periods = habit_periods(habit, today)[-period_count:]
+    counted = [period for period in periods if period["status"] in ("met", "missed")]
+    completed = sum(period["status"] == "met" for period in counted)
+    expected = len(counted)
+    return {
+        "period_count": period_count,
+        "unit": PERIOD_UNITS[_frequency(habit)],
+        "completed": completed,
+        "expected": expected,
+        "percentage": round(completed / expected * 100) if expected else None,
+    }
+
+
 def streaks(periods):
     """Return ``(current, longest)`` streak lengths, counted in periods."""
     current = longest = 0
