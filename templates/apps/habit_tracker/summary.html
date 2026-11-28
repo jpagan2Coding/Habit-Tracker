@@ -60,7 +60,7 @@
 
             {% if habit_summaries %}
             <section class="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3" aria-label="Habit summaries">
-                {% for habit, summary in habit_summaries %}
+                {% for habit, summary, has_saved_progress in habit_summaries %}
                 <article class="summary-card rounded-xl border border-slate-200 bg-white p-5"
                          data-habit-id="{{ habit._id }}">
                     <div class="flex items-start justify-between gap-3">
@@ -147,6 +147,24 @@
                         </p>
                         {{ track_record(summary.periods, summary.unit, habit.name,
                                         'last ' ~ period_days ~ ' days', 'mt-2') }}
+                    </div>
+                    {% endif %}
+
+                    {% if has_saved_progress %}
+                    <div class="mt-5 border-t border-slate-200 pt-4">
+                        <p class="text-sm text-slate-500">
+                            Clear this habit's saved completion and skip history. Habit settings will stay unchanged.
+                        </p>
+                        <form method="POST"
+                              action="{{ url_for('reset_habit_progress', habit_id=habit._id) }}"
+                              class="mt-3"
+                              onsubmit="return window.confirm('Reset all saved progress for this habit? This cannot be undone.');">
+                            <input type="hidden" name="csrf_token" value="{{ habit_csrf_token }}">
+                            <button type="submit"
+                                    class="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">
+                                Reset progress
+                            </button>
+                        </form>
                     </div>
                     {% endif %}
                 </article>
