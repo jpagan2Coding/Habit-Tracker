@@ -154,7 +154,7 @@ def test_dashboard_combines_current_status_and_history_rate_in_one_bar(
     assert response.status_code == 200
     assert habit_row is not None
     assert habit_row.group(0).count(b'role="progressbar"') == 1
-    assert b"Completed" in habit_row.group(0)
+    assert b"Completed" not in habit_row.group(0)
     row_text = re.sub(rb"<[^>]+>", b" ", habit_row.group(0))
     normalized_text = re.sub(rb"\s+", b" ", row_text)
     assert b"50% Past 2 days completed" in normalized_text
