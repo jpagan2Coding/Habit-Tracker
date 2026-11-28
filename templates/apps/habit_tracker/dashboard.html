@@ -729,6 +729,17 @@
                                         {{ habit_action_icon("m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11z") }}
                                         Edit
                                     </a>
+                                    {% if habit.has_saved_progress %}
+                                    <form method="POST"
+                                          action="{{ url_for('reset_habit_progress', habit_id=habit.id) }}"
+                                          onsubmit="return window.confirm('Reset all saved progress for this habit? This cannot be undone.');">
+                                        <input type="hidden" name="csrf_token" value="{{ habit_csrf_token }}">
+                                        <button type="submit">
+                                            {{ habit_action_icon("M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5") }}
+                                            Reset progress
+                                        </button>
+                                    </form>
+                                    {% endif %}
                                     <a href="{{ url_for('delete_habit', habit_id=habit.id) }}"
                                        class="habit-action-danger">
                                         {{ habit_action_icon("M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5") }}
@@ -999,6 +1010,18 @@
                                             {{ habit_action_icon("m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11z") }}
                                             Edit
                                         </a>
+
+                                        {% if habit.has_saved_progress %}
+                                        <form method="POST"
+                                              action="{{ url_for('reset_habit_progress', habit_id=habit.id) }}"
+                                              onsubmit="return window.confirm('Reset all saved progress for this habit? This cannot be undone.');">
+                                            <input type="hidden" name="csrf_token" value="{{ habit_csrf_token }}">
+                                            <button type="submit">
+                                                {{ habit_action_icon("M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5") }}
+                                                Reset progress
+                                            </button>
+                                        </form>
+                                        {% endif %}
 
                                         <form method="POST"
                                               action="{{ url_for('delete_habit', habit_id=habit.id) }}"

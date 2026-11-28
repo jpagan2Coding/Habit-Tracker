@@ -502,6 +502,34 @@ def test_reset_progress_control_requires_confirmation(client, logged_habit):
     assert "Reset progress" in card
 
 
+def test_dashboard_habit_menus_offer_the_same_confirmed_reset_action(client, logged_habit):
+    html = client.get("/dashboard").get_data(as_text=True)
+    today_menu = html.split(f'id="today-actions-{logged_habit}"', 1)[1].split(
+        "</div>", 1
+    )[0]
+    all_menu = html.split(f'id="all-actions-{logged_habit}"', 1)[1].split(
+        "</div>", 1
+    )[0]
+
+    for menu in (today_menu, all_menu):
+        assert f'action="/habits/{logged_habit}/reset-progress"' in menu
+        assert 'name="csrf_token"' in menu
+        assert "Reset progress" in menu
+        assert "Reset all saved progress for this habit?" in menu
+
+
+def test_dashboard_habit_menus_hide_reset_without_saved_progress(client, habits, logged_in):
+    result = habits.insert_one(
+        make_habit(
+            "No history",
+            created_at=datetime.utcnow() - timedelta(days=10),
+        )
+    )
+    html = client.get("/dashboard").get_data(as_text=True)
+
+    assert f'action="/habits/{result.inserted_id}/reset-progress"' not in html
+
+
 def test_reset_progress_requires_a_valid_form_token(client, habits, logged_habit):
     before = habits.find_one({"_id": ObjectId(logged_habit)})
 

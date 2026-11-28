@@ -727,6 +727,7 @@ def habit_dashboard():
 
     # show each habit's start date in All My Habits and flag ones that haven't started
     for habit in habits:
+        habit["has_saved_progress"] = _has_saved_habit_progress(habit)
         start_date = habit.get("start_date")
         habit["upcoming"] = bool(start_date) and start_date > today
         end_date = habit.get("end_date")
