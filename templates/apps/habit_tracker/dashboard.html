@@ -719,6 +719,7 @@
                                     {% if not is_on_break %}
                                     {% include 'apps/habit_tracker/_pause_button.html' %}
                                     {% endif %}
+                                    {% include 'apps/habit_tracker/_export_button.html' %}
                                     <a href="{{ url_for('habit_history', habit_id=habit.id) }}" class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50">
                                         {{ habit_action_icon("M4 12a8 8 0 1 1 2 5.3M4 5v7h7m1-5v5l3 2") }}
                                         History
@@ -784,7 +785,7 @@
 
 
                     <p class="mt-1 text-slate-400">
-                        All of your habits, including any on a break.
+                        All of your habits, including any on a break. Export any habit with its full completion history.
                     </p>
                 </div>
 
@@ -974,6 +975,7 @@
                                         {% else %}
                                         {% include 'apps/habit_tracker/_pause_button.html' %}
                                         {% endif %}
+                                        {% include 'apps/habit_tracker/_export_button.html' %}
                                         <a href="{{ url_for('habit_history', habit_id=habit.id) }}" class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50">
                                             {{ habit_action_icon("M4 12a8 8 0 1 1 2 5.3M4 5v7h7m1-5v5l3 2") }}
                                             History

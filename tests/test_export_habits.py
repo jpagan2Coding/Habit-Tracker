@@ -203,15 +203,12 @@ def test_export_does_not_modify_stored_habit(client, habits, export_habit):
     assert habits.find_one({"_id": export_habit["_id"]}) == before
 
 
-def test_export_button_is_available_on_edit_page_only(client, export_habit):
-    dashboard_response = client.get("/dashboard")
-    edit_response = client.get(f"/habits/{export_habit['_id']}/edit")
+def test_dashboard_links_to_export_in_both_habit_lists(client, export_habit):
+    response = client.get("/dashboard")
 
-    assert dashboard_response.status_code == 200
-    assert edit_response.status_code == 200
-    assert f'href="{export_url(export_habit)}"'.encode() not in dashboard_response.data
-    assert edit_response.data.count(f'href="{export_url(export_habit)}"'.encode()) == 1
-    assert b'aria-label="Export Read daily"' in edit_response.data
+    assert response.status_code == 200
+    assert response.data.count(f'href="{export_url(export_habit)}"'.encode()) == 2
+    assert b'aria-label="Export Read daily"' in response.data
 
 
 def test_export_normalizes_timezone_to_utc(client, monkeypatch, export_habit):

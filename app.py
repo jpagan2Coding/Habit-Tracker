@@ -2290,7 +2290,6 @@ def edit_habit(habit_id):
     return render_template(
         "apps/habit_tracker/index.html",
         page_id="habit-tracker",
-        habit={**habit, "id": str(habit["_id"])},
         form=form,
         errors=errors,
         frequency_choices=FREQUENCY_CHOICES,
