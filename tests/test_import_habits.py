@@ -317,10 +317,13 @@ def test_import_normalizes_timezone_and_duplicate_dates(import_client, habits, i
     assert habit["completed_dates"] == [row["completed_date"] for row in import_rows]
 
 
-def test_dashboard_offers_habit_upload(import_client):
-    response = import_client.get("/dashboard")
+def test_settings_offers_habit_upload(import_client):
+    dashboard_response = import_client.get("/dashboard")
+    settings_response = import_client.get("/settings")
 
-    assert response.status_code == 200
-    assert b'action="/habits/import"' in response.data
-    assert b'enctype="multipart/form-data"' in response.data
-    assert b'name="file"' in response.data
+    assert dashboard_response.status_code == 200
+    assert settings_response.status_code == 200
+    assert b'action="/habits/import"' not in dashboard_response.data
+    assert b'action="/habits/import"' in settings_response.data
+    assert b'enctype="multipart/form-data"' in settings_response.data
+    assert b'name="file"' in settings_response.data
