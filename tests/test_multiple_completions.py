@@ -10,16 +10,18 @@ from progress import current_period_progress
 
 @pytest.fixture
 def multi_habit(habits):
-    result = habits.insert_one({
-        "name": "Brush Teeth",
-        "frequency": "daily",
-        "target": 2,
-        "user_email": "person@example.com",
-        "created_at": datetime.now(timezone.utc),
-        "completed_dates": [],
-        "skipped_dates": [],
-        "status": "active",
-    })
+    result = habits.insert_one(
+        {
+            "name": "Brush Teeth",
+            "frequency": "daily",
+            "target": 2,
+            "user_email": "person@example.com",
+            "created_at": datetime.now(timezone.utc),
+            "completed_dates": [],
+            "skipped_dates": [],
+            "status": "active",
+        }
+    )
     return str(result.inserted_id)
 
 
@@ -67,9 +69,7 @@ def test_multiple_checkins(logged_in_client, habits, multi_habit, frequency):
 
 
 @pytest.mark.parametrize("frequency", ["daily", "weekly", "monthly"])
-def test_undo_removes_one_checkin(
-    logged_in_client, habits, multi_habit, frequency
-):
+def test_undo_removes_one_checkin(logged_in_client, habits, multi_habit, frequency):
     habits.update_one(
         {"_id": ObjectId(multi_habit)},
         {"$set": {"frequency": frequency}},
@@ -91,9 +91,7 @@ def test_undo_removes_one_checkin(
     assert progress["status"] == "In Progress"
 
 
-def test_dashboard_shows_in_progress(
-    logged_in_client, habits, multi_habit
-):
+def test_dashboard_shows_in_progress(logged_in_client, habits, multi_habit):
     post_action(logged_in_client, multi_habit, "complete")
 
     response = logged_in_client.get("/dashboard")

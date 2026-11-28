@@ -29,9 +29,7 @@ def test_settings_requires_login(client):
     assert response.headers["Location"].endswith("/login")
 
 
-def test_update_username_success_preserves_account_data(
-    client, mongo_client, habits
-):
+def test_update_username_success_preserves_account_data(client, mongo_client, habits):
     logged_in(client, mongo_client)
     habits.insert_one(
         {"name": "Reading", "user_email": "person@example.com", "completed_dates": ["2026-11-20"]}
@@ -92,9 +90,7 @@ def test_change_password_success_and_rejects_old_password(client, mongo_client):
 
     assert response.status_code == 200
     assert b"Password changed successfully" in response.data
-    user = mongo_client["Habit-Tracker_test"]["users"].find_one(
-        {"email": "person@example.com"}
-    )
+    user = mongo_client["Habit-Tracker_test"]["users"].find_one({"email": "person@example.com"})
     assert check_password_hash(user["password"], "newpassword123")
     assert not check_password_hash(user["password"], "password")
 
@@ -139,9 +135,7 @@ def test_settings_page_shows_email_as_text_and_one_save_button(client, mongo_cli
     assert html.count("Save Settings") == 1
 
 
-def test_save_settings_updates_username_password_and_display_preference(
-    client, mongo_client
-):
+def test_save_settings_updates_username_password_and_display_preference(client, mongo_client):
     logged_in(client, mongo_client)
     csrf = token(client)
 

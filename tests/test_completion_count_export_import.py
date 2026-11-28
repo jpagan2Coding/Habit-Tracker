@@ -9,9 +9,7 @@ from bson import ObjectId
 from progress import completion_count_on
 
 
-def test_multiple_completions_survive_export_import(
-    authenticated_client, habits
-):
+def test_multiple_completions_survive_export_import(authenticated_client, habits):
     """Exporting and importing preserves individual check-in counts."""
     original = {
         "name": "Brush Teeth",
@@ -38,15 +36,11 @@ def test_multiple_completions_survive_export_import(
 
     habit_id = habits.insert_one(original).inserted_id
 
-    exported = authenticated_client.get(
-        f"/habits/{habit_id}/export"
-    )
+    exported = authenticated_client.get(f"/habits/{habit_id}/export")
 
     assert exported.status_code == 200
 
-    reader = csv.DictReader(
-        io.StringIO(exported.data.decode("utf-8"))
-    )
+    reader = csv.DictReader(io.StringIO(exported.data.decode("utf-8")))
     rows = list(reader)
 
     assert "count" in reader.fieldnames
@@ -65,54 +59,46 @@ def test_multiple_completions_survive_export_import(
 
     assert imported_response.status_code == 302
 
-    imported = habits.find_one({
-        "_id": {"$ne": habit_id},
-        "user_email": "person@example.com",
-    })
+    imported = habits.find_one(
+        {
+            "_id": {"$ne": habit_id},
+            "user_email": "person@example.com",
+        }
+    )
 
     assert imported is not None
     assert imported["target"] == 2
 
-    assert completion_count_on(
-        imported, datetime(2026, 11, 17).date()
-    ) == 2
+    assert completion_count_on(imported, datetime(2026, 11, 17).date()) == 2
 
-    assert completion_count_on(
-        imported, datetime(2026, 11, 18).date()
-    ) == 1
+    assert completion_count_on(imported, datetime(2026, 11, 18).date()) == 1
 
 
-def test_legacy_export_keeps_original_columns(
-    authenticated_client, habits
-):
+def test_legacy_export_keeps_original_columns(authenticated_client, habits):
     """Habits with one check-in per day keep the old file format."""
     from models import HABIT_FILE_FIELDS
 
-    habit_id = habits.insert_one({
-        "name": "Drink Water",
-        "description": "",
-        "target": 1,
-        "frequency": "daily",
-        "created_at": datetime(2026, 11, 1),
-        "user_email": "person@example.com",
-        "completed_dates": ["2026-11-17"],
-    }).inserted_id
+    habit_id = habits.insert_one(
+        {
+            "name": "Drink Water",
+            "description": "",
+            "target": 1,
+            "frequency": "daily",
+            "created_at": datetime(2026, 11, 1),
+            "user_email": "person@example.com",
+            "completed_dates": ["2026-11-17"],
+        }
+    ).inserted_id
 
-    response = authenticated_client.get(
-        f"/habits/{habit_id}/export"
-    )
+    response = authenticated_client.get(f"/habits/{habit_id}/export")
 
-    reader = csv.DictReader(
-        io.StringIO(response.data.decode("utf-8"))
-    )
+    reader = csv.DictReader(io.StringIO(response.data.decode("utf-8")))
 
     assert reader.fieldnames == HABIT_FILE_FIELDS
     assert list(reader)[0]["completed_date"] == "2026-11-17"
 
 
-def test_invalid_completion_count_is_rejected(
-    authenticated_client, habits
-):
+def test_invalid_completion_count_is_rejected(authenticated_client, habits):
     """Invalid counts cannot create imported habits."""
     rows = [
         {

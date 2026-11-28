@@ -1,6 +1,8 @@
 import re
 from datetime import date, datetime
+
 import pytest
+
 from progress import target_on
 
 OWNER_EMAIL = "person@example.com"
@@ -193,9 +195,7 @@ def test_edit_without_schedule_fields_preserves_existing_schedule(
     assert updated["reminder_month_day"] == schedule["reminder_month_day"]
 
 
-def test_editing_frequency_ignores_schedule_for_previous_frequency(
-    client, habits, owned_habit
-):
+def test_editing_frequency_ignores_schedule_for_previous_frequency(client, habits, owned_habit):
     habits.update_one(
         {"_id": owned_habit},
         {
@@ -508,6 +508,7 @@ def test_bulk_delete_duplicate_ids_count_once(client, habits, owned_habit):
     assert b'class="fixed ' in toast
     assert message in toast
 
+
 @pytest.fixture
 def daily_edit_day(monkeypatch):
     today = date(2026, 11, 22)
@@ -539,18 +540,14 @@ def add_pending_daily_target(habits, habit_id):
             "$set": {
                 "target": 2,
                 "initial_target": 1,
-                "target_history": [
-                    {"effective_date": "2026-11-23", "target": 2}
-                ],
+                "target_history": [{"effective_date": "2026-11-23", "target": 2}],
                 "goal_suggestion_last_decision": "2026-11-21",
             }
         },
     )
 
 
-def test_daily_edit_form_explains_target_timing(
-    client, habits, owned_habit, daily_edit_day
-):
+def test_daily_edit_form_explains_target_timing(client, habits, owned_habit, daily_edit_day):
     add_pending_daily_target(habits, owned_habit)
 
     response = client.get(f"/habits/{owned_habit}/edit")
@@ -562,9 +559,7 @@ def test_daily_edit_form_explains_target_timing(
     assert 'value="2"' in html
 
 
-def test_daily_target_edit_persists_tomorrow_change(
-    client, habits, owned_habit, daily_edit_day
-):
+def test_daily_target_edit_persists_tomorrow_change(client, habits, owned_habit, daily_edit_day):
     original = habits.find_one({"_id": owned_habit})
 
     response = post_daily_target_edit(client, owned_habit, 2)
@@ -574,9 +569,7 @@ def test_daily_target_edit_persists_tomorrow_change(
 
     assert saved["target"] == 2
     assert saved["initial_target"] == 1
-    assert saved["target_history"] == [
-        {"effective_date": "2026-11-23", "target": 2}
-    ]
+    assert saved["target_history"] == [{"effective_date": "2026-11-23", "target": 2}]
     assert target_on(saved, date(2026, 11, 21)) == 1
     assert target_on(saved, daily_edit_day) == 1
     assert target_on(saved, date(2026, 11, 23)) == 2
@@ -605,15 +598,10 @@ def test_description_edit_preserves_pending_daily_target(
     assert saved["description"] == "Updated description"
     assert saved["initial_target"] == original["initial_target"]
     assert saved["target_history"] == original["target_history"]
-    assert (
-        saved["goal_suggestion_last_decision"]
-        == original["goal_suggestion_last_decision"]
-    )
+    assert saved["goal_suggestion_last_decision"] == original["goal_suggestion_last_decision"]
 
 
-def test_daily_target_edit_replaces_pending_change(
-    client, habits, owned_habit, daily_edit_day
-):
+def test_daily_target_edit_replaces_pending_change(client, habits, owned_habit, daily_edit_day):
     add_pending_daily_target(habits, owned_habit)
 
     response = post_daily_target_edit(client, owned_habit, 3)
@@ -622,16 +610,12 @@ def test_daily_target_edit_replaces_pending_change(
     saved = habits.find_one({"_id": owned_habit})
 
     assert saved["target"] == 3
-    assert saved["target_history"] == [
-        {"effective_date": "2026-11-23", "target": 3}
-    ]
+    assert saved["target_history"] == [{"effective_date": "2026-11-23", "target": 3}]
     assert target_on(saved, daily_edit_day) == 1
     assert target_on(saved, date(2026, 11, 23)) == 3
 
 
-def test_daily_target_edit_can_cancel_pending_change(
-    client, habits, owned_habit, daily_edit_day
-):
+def test_daily_target_edit_can_cancel_pending_change(client, habits, owned_habit, daily_edit_day):
     add_pending_daily_target(habits, owned_habit)
 
     response = post_daily_target_edit(client, owned_habit, 1)

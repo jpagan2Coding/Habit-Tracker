@@ -1,18 +1,14 @@
 """Tests for gradually increasing daily goals (US-39)."""
 
+import csv
+import io
+import json
 from copy import deepcopy
 from datetime import date, datetime, timedelta
 
 import pytest
-import csv
-import io
-import json
 
-from app import _parse_goal_settings, _parse_habit_file
-from app import is_overdue
-from reminders import _goal_met
-from app import _target_edit_updates
-
+from app import _parse_goal_settings, _parse_habit_file, _target_edit_updates, is_overdue
 from progress import (
     build_habit_history,
     calculate_overall_progress,
@@ -22,7 +18,7 @@ from progress import (
     habit_summary,
     target_on,
 )
-from tests.conftest import authenticated_client, habits
+from reminders import _goal_met
 
 TODAY = date(2026, 11, 22)
 
@@ -45,16 +41,11 @@ def make_habit(**changes):
 
 
 def habit_with_scheduled_increase():
-    completed_dates = [
-        (TODAY - timedelta(days=offset)).isoformat()
-        for offset in range(7)
-    ]
+    completed_dates = [(TODAY - timedelta(days=offset)).isoformat() for offset in range(7)]
     return make_habit(
         target=2,
         initial_target=1,
-        target_history=[
-            {"effective_date": "2026-11-23", "target": 2}
-        ],
+        target_history=[{"effective_date": "2026-11-23", "target": 2}],
         completed_dates=completed_dates,
     )
 
@@ -146,11 +137,7 @@ def test_scheduled_increase_preserves_past_successful_periods():
     habit = habit_with_scheduled_increase()
 
     periods = habit_periods(habit, TODAY)
-    recent = [
-        period
-        for period in periods
-        if period["start"] >= TODAY - timedelta(days=6)
-    ]
+    recent = [period for period in periods if period["start"] >= TODAY - timedelta(days=6)]
 
     assert len(recent) == 7
     assert all(period["target"] == 1 for period in recent)
@@ -160,9 +147,7 @@ def test_scheduled_increase_preserves_past_successful_periods():
 def test_scheduled_increase_preserves_overall_progress():
     habit = habit_with_scheduled_increase()
 
-    progress = calculate_overall_progress(
-        [habit], end_date=TODAY, period_days=7
-    )
+    progress = calculate_overall_progress([habit], end_date=TODAY, period_days=7)
 
     assert progress["scheduled"] == 7
     assert progress["completed"] == 7
@@ -197,11 +182,7 @@ def test_history_retains_original_daily_target():
     habit = habit_with_scheduled_increase()
 
     history = build_habit_history(habit, TODAY)
-    recent = [
-        entry
-        for entry in history
-        if entry["start"] >= TODAY - timedelta(days=6)
-    ]
+    recent = [entry for entry in history if entry["start"] >= TODAY - timedelta(days=6)]
 
     assert len(recent) == 7
     assert all(entry["target"] == 1 for entry in recent)
@@ -214,14 +195,13 @@ def test_non_daily_habits_keep_existing_target_behavior(frequency):
         frequency=frequency,
         target=4,
         initial_target=1,
-        target_history=[
-            {"effective_date": "2026-11-23", "target": 2}
-        ],
+        target_history=[{"effective_date": "2026-11-23", "target": 2}],
     )
 
     assert target_on(habit, TODAY) == 4
     assert target_on(habit, date(2026, 11, 23)) == 4
     assert current_period_progress(habit, TODAY)["target"] == 4
+
 
 def successful_daily_habit(target=1, **changes):
     records = [
@@ -265,9 +245,7 @@ def test_suggestion_uses_count_based_target():
 
 def test_suggestion_supports_legacy_completed_dates():
     habit = successful_daily_habit()
-    habit["completed_dates"] = [
-        record["date"] for record in habit["completion_history"]
-    ]
+    habit["completed_dates"] = [record["date"] for record in habit["completion_history"]]
     habit.pop("completion_history")
 
     assert goal_increase_suggestion(habit, TODAY) is not None
@@ -306,17 +284,13 @@ def test_unsuccessful_history_status_prevents_suggestion(status):
 
 
 def test_break_in_success_window_prevents_suggestion():
-    habit = successful_daily_habit(
-        breaks=[{"start": "2026-11-18", "end": "2026-11-18"}]
-    )
+    habit = successful_daily_habit(breaks=[{"start": "2026-11-18", "end": "2026-11-18"}])
 
     assert goal_increase_suggestion(habit, TODAY) is None
 
 
 def test_break_today_hides_suggestion():
-    habit = successful_daily_habit(
-        breaks=[{"start": "2026-11-22", "end": "2026-11-24"}]
-    )
+    habit = successful_daily_habit(breaks=[{"start": "2026-11-22", "end": "2026-11-24"}])
 
     assert goal_increase_suggestion(habit, TODAY) is None
 
@@ -351,9 +325,7 @@ def test_pending_target_increase_prevents_another_suggestion():
     habit = successful_daily_habit(
         target=2,
         initial_target=1,
-        target_history=[
-            {"effective_date": "2026-11-23", "target": 2}
-        ],
+        target_history=[{"effective_date": "2026-11-23", "target": 2}],
     )
 
     assert goal_increase_suggestion(habit, TODAY) is None
@@ -363,9 +335,7 @@ def test_old_lower_target_days_cannot_trigger_next_increase():
     habit = successful_daily_habit(
         target=2,
         initial_target=1,
-        target_history=[
-            {"effective_date": "2026-11-20", "target": 2}
-        ],
+        target_history=[{"effective_date": "2026-11-20", "target": 2}],
     )
     for record in habit["completion_history"]:
         record["count"] = 2
@@ -377,9 +347,7 @@ def test_seven_days_at_new_target_can_qualify():
     habit = successful_daily_habit(
         target=2,
         initial_target=1,
-        target_history=[
-            {"effective_date": "2026-11-15", "target": 2}
-        ],
+        target_history=[{"effective_date": "2026-11-15", "target": 2}],
     )
 
     assert goal_increase_suggestion(habit, TODAY) is not None
@@ -394,12 +362,8 @@ def test_seven_days_at_new_target_can_qualify():
         ("2026-11-22", False),
     ],
 )
-def test_decision_requires_seven_new_successful_days(
-    decision_date, eligible
-):
-    habit = successful_daily_habit(
-        goal_suggestion_last_decision=decision_date
-    )
+def test_decision_requires_seven_new_successful_days(decision_date, eligible):
+    habit = successful_daily_habit(goal_suggestion_last_decision=decision_date)
 
     suggestion = goal_increase_suggestion(habit, TODAY)
 
@@ -451,9 +415,7 @@ def test_overdue_uses_yesterdays_historical_target():
     habit = make_habit(
         target=2,
         initial_target=1,
-        target_history=[
-            {"effective_date": "2026-11-22", "target": 2}
-        ],
+        target_history=[{"effective_date": "2026-11-22", "target": 2}],
         when_missed="overdue",
         completed_dates=["2026-11-21"],
     )
@@ -525,9 +487,8 @@ def test_undone_yesterday_is_not_a_success_from_legacy_date():
 
     assert is_overdue(habit, TODAY) is True
 
-def test_progressive_goal_export_preserves_metadata(
-    authenticated_client, habits
-):
+
+def test_progressive_goal_export_preserves_metadata(authenticated_client, habits):
     habit = habit_with_scheduled_increase()
     habit["user_email"] = "person@example.com"
     habit["goal_suggestion_last_decision"] = "2026-11-22"
@@ -547,20 +508,14 @@ def test_progressive_goal_export_preserves_metadata(
     assert habit_summary(restored, TODAY)["current_streak"] == 7
 
 
-def test_progressive_goal_backup_preserves_multiple_checkins(
-    authenticated_client, habits
-):
+def test_progressive_goal_backup_preserves_multiple_checkins(authenticated_client, habits):
     habit = make_habit(
         user_email="person@example.com",
         target=3,
         initial_target=2,
-        target_history=[
-            {"effective_date": "2026-11-23", "target": 3}
-        ],
+        target_history=[{"effective_date": "2026-11-23", "target": 3}],
         completed_dates=["2026-11-21"],
-        completion_history=[
-            {"date": "2026-11-21", "status": "completed", "count": 2}
-        ],
+        completion_history=[{"date": "2026-11-21", "status": "completed", "count": 2}],
     )
     habit_id = habits.insert_one(habit).inserted_id
 
@@ -575,9 +530,7 @@ def test_progressive_goal_backup_preserves_multiple_checkins(
     assert progress["status"] == "Complete"
 
 
-def test_ordinary_export_keeps_legacy_columns(
-    authenticated_client, habits
-):
+def test_ordinary_export_keeps_legacy_columns(authenticated_client, habits):
     from models import HABIT_FILE_FIELDS
 
     habit = make_habit(user_email="person@example.com")
@@ -597,15 +550,11 @@ def test_ordinary_export_keeps_legacy_columns(
         {"initial_target": True, "target_history": []},
         {
             "initial_target": 1,
-            "target_history": [
-                {"effective_date": "2026-11-23", "target": 0}
-            ],
+            "target_history": [{"effective_date": "2026-11-23", "target": 0}],
         },
         {
             "initial_target": 1,
-            "target_history": [
-                {"effective_date": "20261123", "target": 2}
-            ],
+            "target_history": [{"effective_date": "20261123", "target": 2}],
         },
         {
             "initial_target": 1,
@@ -616,15 +565,11 @@ def test_ordinary_export_keeps_legacy_columns(
         },
         {
             "initial_target": 1,
-            "target_history": [
-                {"effective_date": "2026-11-23", "target": 3}
-            ],
+            "target_history": [{"effective_date": "2026-11-23", "target": 3}],
         },
         {
             "initial_target": 1,
-            "target_history": [
-                {"effective_date": "2026-11-23", "target": 2}
-            ],
+            "target_history": [{"effective_date": "2026-11-23", "target": 2}],
             "user_email": "someone-else@example.com",
         },
     ],
@@ -637,9 +582,7 @@ def test_invalid_goal_backup_settings_are_rejected(settings):
 def test_goal_backup_settings_reject_non_daily_habit():
     settings = {
         "initial_target": 1,
-        "target_history": [
-            {"effective_date": "2026-11-23", "target": 2}
-        ],
+        "target_history": [{"effective_date": "2026-11-23", "target": 2}],
     }
 
     with pytest.raises(ValueError):
@@ -649,6 +592,7 @@ def test_goal_backup_settings_reject_non_daily_habit():
 def test_goal_backup_settings_reject_invalid_json():
     with pytest.raises(ValueError):
         _parse_goal_settings("not-json", 2, "daily")
+
 
 def test_manual_daily_target_edit_starts_tomorrow():
     habit = make_habit(target=1)
@@ -691,9 +635,7 @@ def test_manual_edit_replaces_pending_increase():
     updates = _target_edit_updates(habit, 3, "daily", TODAY)
     saved = {**habit, "target": 3, **updates}
 
-    assert saved["target_history"] == [
-        {"effective_date": "2026-11-23", "target": 3}
-    ]
+    assert saved["target_history"] == [{"effective_date": "2026-11-23", "target": 3}]
     assert target_on(saved, TODAY) == 1
     assert target_on(saved, TODAY + timedelta(days=1)) == 3
 
@@ -742,10 +684,7 @@ def test_manual_edit_keeps_today_complete():
 
 def test_manual_edit_starts_new_suggestion_window():
     habit = make_habit(
-        completed_dates=[
-            (TODAY - timedelta(days=offset)).isoformat()
-            for offset in range(1, 8)
-        ],
+        completed_dates=[(TODAY - timedelta(days=offset)).isoformat() for offset in range(1, 8)],
     )
 
     updates = _target_edit_updates(habit, 2, "daily", TODAY)
@@ -774,16 +713,14 @@ def test_legacy_frequency_change_keeps_existing_behavior():
 
     assert _target_edit_updates(habit, 2, "weekly", TODAY) == {}
 
+
 @pytest.fixture
 def suggestion_route_habit(authenticated_client, habits, monkeypatch):
     monkeypatch.setattr("app.current_app_date", lambda: TODAY)
 
     habit = make_habit(
         user_email="person@example.com",
-        completed_dates=[
-            (TODAY - timedelta(days=offset)).isoformat()
-            for offset in range(1, 8)
-        ],
+        completed_dates=[(TODAY - timedelta(days=offset)).isoformat() for offset in range(1, 8)],
     )
     return habits.insert_one(habit).inserted_id
 
@@ -812,18 +749,14 @@ def test_accept_suggestion_schedules_tomorrow_and_preserves_history(
     habit_id = suggestion_route_habit
     original = habits.find_one({"_id": habit_id})
 
-    response = post_goal_decision(
-        authenticated_client, habit_id, "accept"
-    )
+    response = post_goal_decision(authenticated_client, habit_id, "accept")
 
     assert response.status_code == 302
     saved = habits.find_one({"_id": habit_id})
 
     assert saved["target"] == 2
     assert saved["initial_target"] == 1
-    assert saved["target_history"] == [
-        {"effective_date": "2026-11-23", "target": 2}
-    ]
+    assert saved["target_history"] == [{"effective_date": "2026-11-23", "target": 2}]
     assert saved["goal_suggestion_last_decision"] == "2026-11-22"
     assert target_on(saved, TODAY) == 1
     assert target_on(saved, date(2026, 11, 23)) == 2
@@ -840,9 +773,7 @@ def test_dismiss_suggestion_keeps_target_and_history(
     habit_id = suggestion_route_habit
     original = habits.find_one({"_id": habit_id})
 
-    response = post_goal_decision(
-        authenticated_client, habit_id, "dismiss"
-    )
+    response = post_goal_decision(authenticated_client, habit_id, "dismiss")
 
     assert response.status_code == 302
     saved = habits.find_one({"_id": habit_id})
@@ -865,15 +796,11 @@ def test_repeated_goal_decision_does_not_write_again(
 ):
     habit_id = suggestion_route_habit
 
-    first = post_goal_decision(
-        authenticated_client, habit_id, first_decision
-    )
+    first = post_goal_decision(authenticated_client, habit_id, first_decision)
     assert first.status_code == 302
     after_first = habits.find_one({"_id": habit_id})
 
-    second = post_goal_decision(
-        authenticated_client, habit_id, second_decision
-    )
+    second = post_goal_decision(authenticated_client, habit_id, second_decision)
 
     assert second.status_code == 409
     assert habits.find_one({"_id": habit_id}) == after_first
@@ -890,9 +817,7 @@ def test_goal_decision_rechecks_eligibility(
     )
     original = habits.find_one({"_id": habit_id})
 
-    response = post_goal_decision(
-        authenticated_client, habit_id, decision
-    )
+    response = post_goal_decision(authenticated_client, habit_id, decision)
 
     assert response.status_code == 409
     assert habits.find_one({"_id": habit_id}) == original
@@ -912,9 +837,7 @@ def test_stale_goal_suggestion_is_rejected(
     habit_id = suggestion_route_habit
     original = habits.find_one({"_id": habit_id})
 
-    response = post_goal_decision(
-        authenticated_client, habit_id, "accept", **changes
-    )
+    response = post_goal_decision(authenticated_client, habit_id, "accept", **changes)
 
     assert response.status_code == 409
     assert habits.find_one({"_id": habit_id}) == original
@@ -949,9 +872,7 @@ def test_goal_decision_requires_login(
     with authenticated_client.session_transaction() as session:
         session.clear()
 
-    response = authenticated_client.post(
-        f"/habits/{habit_id}/goal-increase/{decision}"
-    )
+    response = authenticated_client.post(f"/habits/{habit_id}/goal-increase/{decision}")
 
     assert response.status_code == 302
     assert "/login" in response.headers["Location"]
@@ -969,9 +890,7 @@ def test_goal_decision_cannot_modify_another_users_habit(
     )
     original = habits.find_one({"_id": habit_id})
 
-    response = authenticated_client.post(
-        f"/habits/{habit_id}/goal-increase/{decision}"
-    )
+    response = authenticated_client.post(f"/habits/{habit_id}/goal-increase/{decision}")
 
     assert response.status_code == 404
     assert habits.find_one({"_id": habit_id}) == original
@@ -984,12 +903,11 @@ def test_goal_decision_does_not_allow_get(
     habit_id = suggestion_route_habit
     original = habits.find_one({"_id": habit_id})
 
-    response = authenticated_client.get(
-        f"/habits/{habit_id}/goal-increase/{decision}"
-    )
+    response = authenticated_client.get(f"/habits/{habit_id}/goal-increase/{decision}")
 
     assert response.status_code == 405
-    assert habits.find_one({"_id": habit_id}) == original 
+    assert habits.find_one({"_id": habit_id}) == original
+
 
 @pytest.mark.parametrize("decision", ["accept", "dismiss"])
 def test_goal_decision_rejects_concurrent_completion_change(
@@ -1033,6 +951,7 @@ def test_goal_decision_rejects_concurrent_completion_change(
     expected = {**original, "completed_dates": []}
     assert saved == expected
 
+
 def test_dashboard_shows_eligible_goal_suggestion(
     authenticated_client, habits, suggestion_route_habit
 ):
@@ -1050,14 +969,8 @@ def test_dashboard_shows_eligible_goal_suggestion(
     assert 'name="current_target"' in html
     assert 'name="effective_date"' in html
     assert 'value="2026-11-23"' in html
-    assert (
-        f'action="/habits/{habit_id}/goal-increase/accept"'
-        in html
-    )
-    assert (
-        f'action="/habits/{habit_id}/goal-increase/dismiss"'
-        in html
-    )
+    assert f'action="/habits/{habit_id}/goal-increase/accept"' in html
+    assert f'action="/habits/{habit_id}/goal-increase/dismiss"' in html
 
     # Viewing a suggestion must never change the habit.
     assert habits.find_one({"_id": habit_id}) == original
@@ -1085,9 +998,7 @@ def test_dashboard_hides_suggestion_after_decision(
     authenticated_client, suggestion_route_habit, decision
 ):
     habit_id = suggestion_route_habit
-    response = post_goal_decision(
-        authenticated_client, habit_id, decision
-    )
+    response = post_goal_decision(authenticated_client, habit_id, decision)
     assert response.status_code == 302
 
     dashboard = authenticated_client.get("/dashboard")
@@ -1116,14 +1027,14 @@ def test_dashboard_does_not_show_another_users_suggestion(
 
     assert response.status_code == 200
     assert f'data-goal-suggestion="{habit_id}"' not in html
-    assert "Private eligible habit" not in html    
+    assert "Private eligible habit" not in html
+
+
 def test_dismissed_suggestion_backup_preserves_decision(
     authenticated_client, habits, suggestion_route_habit
 ):
     habit_id = suggestion_route_habit
-    response = post_goal_decision(
-        authenticated_client, habit_id, "dismiss"
-    )
+    response = post_goal_decision(authenticated_client, habit_id, "dismiss")
     assert response.status_code == 302
 
     exported = authenticated_client.get(f"/habits/{habit_id}/export")
@@ -1176,9 +1087,7 @@ def test_edit_rejects_target_change_during_request(
     concurrent_change = {
         "target": 2,
         "initial_target": 1,
-        "target_history": [
-            {"effective_date": "2026-11-23", "target": 2}
-        ],
+        "target_history": [{"effective_date": "2026-11-23", "target": 2}],
         "goal_suggestion_last_decision": TODAY.isoformat(),
     }
 
@@ -1212,7 +1121,9 @@ def test_edit_rejects_target_change_during_request(
     assert habits.find_one({"_id": habit_id}) == {
         **original,
         **concurrent_change,
-    }    
+    }
+
+
 def test_history_header_uses_effective_target_not_pending_target(
     authenticated_client, habits, monkeypatch
 ):
@@ -1233,10 +1144,8 @@ def test_history_header_uses_effective_target_not_pending_target(
         lambda: TODAY + timedelta(days=1),
     )
 
-    tomorrow_response = authenticated_client.get(
-        f"/habits/{habit_id}/history"
-    )
+    tomorrow_response = authenticated_client.get(f"/habits/{habit_id}/history")
     tomorrow_html = tomorrow_response.get_data(as_text=True)
 
     assert tomorrow_response.status_code == 200
-    assert "Current target: 2" in tomorrow_html    
+    assert "Current target: 2" in tomorrow_html
