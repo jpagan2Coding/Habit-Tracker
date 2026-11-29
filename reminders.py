@@ -52,17 +52,9 @@ def format_reminder_schedule(habit):
 
     frequency = habit.get("frequency")
     if frequency == "weekly" and habit.get("reminder_weekdays"):
-        days = [
-            day.capitalize()
-            for day in WEEKDAYS
-            if day in habit["reminder_weekdays"]
-        ]
+        days = [day.capitalize() for day in WEEKDAYS if day in habit["reminder_weekdays"]]
         if days:
-            schedule = (
-                ", ".join(days[:-1]) + f" and {days[-1]}"
-                if len(days) > 1
-                else days[0]
-            )
+            schedule = ", ".join(days[:-1]) + f" and {days[-1]}" if len(days) > 1 else days[0]
             return f"{schedule} at {display_time}"
     if frequency == "monthly" and habit.get("reminder_month_day") is not None:
         month_day = habit["reminder_month_day"]
@@ -179,9 +171,9 @@ def reminder_due(habit, now_utc=None):
     if habit.get("reminder_enabled") is True:
         if _goal_met(habit, occurrence_date):
             return None
-        if habit.get("frequency") in ("weekly", "monthly") and _completion_counts(
-            habit
-        ).get(occurrence_date, 0):
+        if habit.get("frequency") in ("weekly", "monthly") and _completion_counts(habit).get(
+            occurrence_date, 0
+        ):
             return None
     # Breaks use UTC dates like the dashboard; checking the local date too keeps the
     # whole break quiet in the user's own time zone.

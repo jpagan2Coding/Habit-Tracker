@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from progress import habit_periods, habit_summary
+from progress import habit_completion_rate, habit_periods, habit_summary
 
 OWNER_EMAIL = "person@example.com"
 
@@ -196,6 +196,64 @@ def test_days_before_the_habit_started_are_not_counted():
 def test_invalid_period_is_rejected():
     with pytest.raises(ValueError):
         summary_for(make_habit(), period_days=14)
+
+
+def test_daily_completion_rate_ignores_skipped_and_unfinished_days():
+    habit = make_habit(
+        completed_dates=days((11, 2)),
+        skipped_dates=days((11, 3)),
+    )
+
+    rate = habit_completion_rate(habit, TODAY, period_count=3)
+
+    assert rate == {
+        "period_count": 3,
+        "unit": "day",
+        "completed": 1,
+        "expected": 1,
+        "percentage": 100,
+    }
+
+
+def test_daily_completion_rate_counts_missed_days_against_success_rate():
+    habit = make_habit(completed_dates=days((11, 2)))
+
+    rate = habit_completion_rate(habit, TODAY, period_count=3)
+
+    assert rate["unit"] == "day"
+    assert (rate["completed"], rate["expected"], rate["percentage"]) == (1, 2, 50)
+
+
+def test_weekly_completion_rate_uses_weeks_and_skips_neutrally():
+    habit = make_habit(
+        frequency="weekly",
+        completed_dates=days((10, 20)),
+        skipped_dates=days((10, 27)),
+    )
+
+    rate = habit_completion_rate(habit, TODAY, period_count=3)
+
+    assert rate["unit"] == "week"
+    assert (rate["completed"], rate["expected"], rate["percentage"]) == (1, 1, 100)
+
+
+def test_monthly_completion_rate_uses_months():
+    habit = make_habit(
+        frequency="monthly",
+        created_at=datetime(2026, 9, 1),
+        completed_dates=["2026-10-10"],
+    )
+
+    rate = habit_completion_rate(habit, TODAY, period_count=3)
+
+    assert rate["unit"] == "month"
+    assert (rate["completed"], rate["expected"], rate["percentage"]) == (1, 2, 50)
+
+
+@pytest.mark.parametrize("period_count", [0, -1, "not-a-number"])
+def test_completion_rate_requires_positive_period_count(period_count):
+    with pytest.raises(ValueError):
+        habit_completion_rate(make_habit(), TODAY, period_count)
 
 
 # start dates

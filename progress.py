@@ -96,9 +96,11 @@ def _completion_counts(habit):
             counts[parsed_date] = 1
     return counts
 
+
 def completion_count_on(habit, on_date):
     """Return the number of completions for a particular date."""
     return max(_completion_counts(habit).get(on_date, 0), 0)
+
 
 def target_on(habit, on_date):
     """Return the daily target effective on a date.
@@ -124,6 +126,7 @@ def target_on(habit, on_date):
         target = max(int(change["target"]), 1)
 
     return target
+
 
 def goal_increase_suggestion(habit, today):
     """Suggest a daily target increase after seven successful prior days.
@@ -152,10 +155,7 @@ def goal_increase_suggestion(habit, today):
         return None
 
     history = habit.get("target_history") or []
-    if any(
-        date.fromisoformat(change["effective_date"]) > today
-        for change in history
-    ):
+    if any(date.fromisoformat(change["effective_date"]) > today for change in history):
         return None
 
     current_target = target_on(habit, today)
@@ -186,6 +186,7 @@ def goal_increase_suggestion(habit, today):
         "window_end": window_end.isoformat(),
     }
 
+
 def current_period_progress(habit, today):
     """Return completion progress for the current day, week, or month."""
     frequency = habit.get("frequency") or "daily"
@@ -193,11 +194,7 @@ def current_period_progress(habit, today):
     target = target_on(habit, today)
     counts = _completion_counts(habit)
 
-    completed = sum(
-        count
-        for day, count in counts.items()
-        if start <= day <= today
-    )
+    completed = sum(count for day, count in counts.items() if start <= day <= today)
 
     completed = min(completed, target)
 
@@ -214,6 +211,7 @@ def current_period_progress(habit, today):
         "percentage": round(completed / target * 100),
         "status": status,
     }
+
 
 def calculate_overall_progress(habits, end_date=None, period_days=7):
     """Return scheduled, completed, and percentage values for a date period."""
@@ -377,6 +375,28 @@ def habit_periods(habit, today):
     return periods
 
 
+def habit_completion_rate(habit, today, period_count=7):
+    """Measure successful frequency periods, excluding skipped and unfinished periods."""
+    try:
+        period_count = int(period_count)
+    except (TypeError, ValueError) as error:
+        raise ValueError("period_count must be a positive whole number") from error
+    if period_count < 1:
+        raise ValueError("period_count must be a positive whole number")
+
+    periods = habit_periods(habit, today)[-period_count:]
+    counted = [period for period in periods if period["status"] in ("met", "missed")]
+    completed = sum(period["status"] == "met" for period in counted)
+    expected = len(counted)
+    return {
+        "period_count": period_count,
+        "unit": PERIOD_UNITS[_frequency(habit)],
+        "completed": completed,
+        "expected": expected,
+        "percentage": round(completed / expected * 100) if expected else None,
+    }
+
+
 def streaks(periods):
     """Return ``(current, longest)`` streak lengths, counted in periods."""
     current = longest = 0
@@ -452,6 +472,7 @@ def habit_summary(habit, today, period_days=7):
         "percentage": round(completed / expected * 100) if expected else None,
         "periods": recent,
     }
+
 
 def build_habit_history(habit, today, *, overdue=False):
     """Return a habit's completion history, newest period first."""

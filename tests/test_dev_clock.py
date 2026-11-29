@@ -68,7 +68,9 @@ def test_developer_clock_changes_dashboard_and_completion_date(
     assert habit["completed_dates"] == ["2001-02-03"]
 
 
-def test_developer_clock_resumes_from_previously_saved_datetime(authenticated_client, app, monkeypatch):
+def test_developer_clock_resumes_from_previously_saved_datetime(
+    authenticated_client, app, monkeypatch
+):
     enable_dev_clock(app, monkeypatch)
     actual_now = datetime(2026, 11, 17, 12, tzinfo=timezone.utc)
     monkeypatch.setattr("app._utc_now", lambda: actual_now)
@@ -135,7 +137,9 @@ def test_developer_clock_reset_restores_actual_date(authenticated_client, app, m
         assert DEV_CLOCK_SESSION_KEY not in session
     # actual_date = datetime.now(timezone.utc).date().isoformat()
     actual_datetime = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
-    assert f'value="{actual_datetime}"' in authenticated_client.get("/settings").get_data(as_text=True)
+    assert f'value="{actual_datetime}"' in authenticated_client.get("/settings").get_data(
+        as_text=True
+    )
 
 
 def test_developer_clock_is_unavailable_when_disabled(client, app, monkeypatch):

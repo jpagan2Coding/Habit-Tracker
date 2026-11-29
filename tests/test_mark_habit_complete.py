@@ -179,8 +179,9 @@ def test_dashboard_updates_after_completion(logged_in_client, habits, test_habit
 
     # Verify the completion is reflected in the UI
     assert "Drink Water" in after_html
-    assert "Completed" in after_html
     assert "line-through" in after_html
+    today_section = after_html.split("Today's Habits", 1)[1].split("All My Habits", 1)[0]
+    assert "Completed" not in today_section
 
     # The complete button should no longer appear
     assert "Mark Complete" not in after_html

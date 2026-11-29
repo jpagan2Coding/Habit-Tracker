@@ -1,16 +1,14 @@
 import csv
 import io
+import json
 import os
 import re
 import secrets
 import sqlite3
-import json
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache, wraps
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-from pymongo import ASCENDING, MongoClient
-from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 import certifi
 from bson import ObjectId
@@ -27,6 +25,7 @@ from flask import (
     session,
     url_for,
 )
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from pymongo import ASCENDING, MongoClient
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -47,11 +46,12 @@ from progress import (
     completion_count_on,
     current_break,
     current_period_progress,
+    goal_increase_suggestion,
+    habit_completion_rate,
     habit_streak,
     habit_summary,
     period_start,
     target_on,
-    goal_increase_suggestion,
 )
 from reminders import format_reminder_schedule, validate_reminder_settings
 
@@ -130,6 +130,7 @@ def _parse_start_date(value, today, current=None):
         return current, "Start date cannot be in the past."
 
     return start.isoformat(), None
+
 
 def _parse_when_missed(value):
     """Check the "If I miss it" choice from the habit form (US-24).
@@ -332,18 +333,17 @@ def habit_tracker():
                 "reminder_timezone": request.form.get("reminder_timezone", "UTC").strip(),
                 "start_date": request.form.get("start_date", "").strip(),
                 "when_missed": request.form.get("when_missed", "").strip(),
-               "reminder_weekdays": request.form.getlist("reminder_weekdays"),
-               "reminder_month_day": request.form.get("reminder_month_day", "").strip(),
-           }
+                "reminder_weekdays": request.form.getlist("reminder_weekdays"),
+                "reminder_month_day": request.form.get("reminder_month_day", "").strip(),
+            }
         )
 
         errors, target = _validate_habit_form(
-           form,
-           target_required=True,
-           allow_legacy_schedule=(
-               "reminder_weekdays" not in request.form
-               and "reminder_month_day" not in request.form
-           ),
+            form,
+            target_required=True,
+            allow_legacy_schedule=(
+                "reminder_weekdays" not in request.form and "reminder_month_day" not in request.form
+            ),
         )
         start_date, start_date_error = _parse_start_date(form["start_date"], today)
         if start_date_error:
@@ -413,6 +413,7 @@ def is_due_today(habit, today):
 
     # Continue showing habits until the period target is reached.
     return progress["completed"] < progress["target"]
+
 
 def _previous_period(frequency, today):
     """Return the first and last day of the period before the current one"""
@@ -490,9 +491,7 @@ def is_overdue(habit, today):
             return False
 
         yesterday_count = completion_count_on(habit, yesterday)
-        yesterday_skipped = yesterday.isoformat() in (
-            habit.get("skipped_dates") or []
-        )
+        yesterday_skipped = yesterday.isoformat() in (habit.get("skipped_dates") or [])
 
         if yesterday_skipped and yesterday_count == 0:
             return False
@@ -566,12 +565,19 @@ def habit_dashboard():
                 }
             )
 
-# show each habit's start date in All My Habits and flag ones that haven't started
+    # show each habit's start date in All My Habits and flag ones that haven't started
     for habit in habits:
         start_date = habit.get("start_date")
         habit["upcoming"] = bool(start_date) and start_date > today
         if start_date:
             habit["start_label"] = date.fromisoformat(start_date).strftime("%B %d, %Y")
+        habit["completion_rate_enabled"] = bool(habit.get("completion_rate_enabled", False))
+        if habit["completion_rate_enabled"]:
+            habit["completion_rate"] = habit_completion_rate(
+                habit,
+                today_date,
+                habit.get("completion_rate_periods", 7),
+            )
 
     try:
         progress_period = int(request.args.get("period", 7))
@@ -591,15 +597,9 @@ def habit_dashboard():
         habit["overdue"] = is_overdue(habit, today_date)
     todays_habits.sort(key=lambda habit: not habit["overdue"])
 
-    progress_by_id = {
-        habit["id"]: current_period_progress(habit, today_date)
-        for habit in habits
-    }
+    progress_by_id = {habit["id"]: current_period_progress(habit, today_date) for habit in habits}
 
-    today_count_by_id = {
-        habit["id"]: completion_count_on(habit, today_date)
-        for habit in habits
-    }
+    today_count_by_id = {habit["id"]: completion_count_on(habit, today_date) for habit in habits}
 
     completion_by_id = {
         habit_id: progress["completed"] >= progress["target"]
@@ -670,9 +670,7 @@ def habit_dashboard():
         overall_progress=overall_progress,
         progress_periods=VALID_PROGRESS_PERIODS,
         # One slide per habit in the Current Streak panel, in the same order as All My Habits.
-        streak_slides=[
-            {"habit": habit, **habit_streak(habit, today_date)} for habit in habits
-        ],
+        streak_slides=[{"habit": habit, **habit_streak(habit, today_date)} for habit in habits],
         today=today,
         habit_csrf_token=_habit_form_token(),
         notifications=notifications,
@@ -872,8 +870,12 @@ def settings():
 
     users = get_db()["users"]
     user = _authenticated_user(users)
-    current_username = user.get("username", session.get("username", "")) if user else session.get("username", "")
-    current_email = user.get("email", session.get("user_email", "")) if user else session.get("user_email", "")
+    current_username = (
+        user.get("username", session.get("username", "")) if user else session.get("username", "")
+    )
+    current_email = (
+        user.get("email", session.get("user_email", "")) if user else session.get("user_email", "")
+    )
 
     return render_template(
         "settings.html",
@@ -1396,6 +1398,7 @@ def _owned_document(collection_name, document_id):
 def _owned_habit(habit_id):
     return _owned_document("habits", habit_id)
 
+
 @app.route("/habits/<habit_id>/history")
 @login_required
 def habit_history(habit_id):
@@ -1416,10 +1419,7 @@ def habit_history(habit_id):
 
     if period != "all":
         start_date = today - timedelta(days=int(period) - 1)
-        history = [
-            entry for entry in history
-            if entry["end"] >= start_date
-        ]
+        history = [entry for entry in history if entry["end"] >= start_date]
 
     return render_template(
         "apps/habit_tracker/history.html",
@@ -1431,6 +1431,8 @@ def habit_history(habit_id):
         selected_period=period,
         today=today,
     )
+
+
 def _owned_notification(notification_id):
     return _owned_document("notifications", notification_id)
 
@@ -1456,15 +1458,13 @@ def mark_all_notifications_read():
     )
     return {"ok": True}
 
+
 def _update_completion_count(query, habit, today, new_count, *, submission_id=None):
     """Persist check-ins for a date without losing older history."""
     today_str = today.isoformat()
     old_history = habit.get("completion_history") or []
 
-    history = [
-        record.copy() if isinstance(record, dict) else record
-        for record in old_history
-    ]
+    history = [record.copy() if isinstance(record, dict) else record for record in old_history]
 
     updated = False
 
@@ -1476,11 +1476,13 @@ def _update_completion_count(query, habit, today, new_count, *, submission_id=No
             break
 
     if not updated:
-        history.append({
-            "date": today_str,
-            "status": "completed" if new_count else "undone",
-            "count": new_count,
-        })
+        history.append(
+            {
+                "date": today_str,
+                "status": "completed" if new_count else "undone",
+                "count": new_count,
+            }
+        )
 
     expected = (
         {"completion_history": old_history}
@@ -1503,9 +1505,7 @@ def _update_completion_count(query, habit, today, new_count, *, submission_id=No
             **query,
             "completion_submission_ids": {"$ne": submission_id},
         }
-        update.setdefault("$addToSet", {})[
-            "completion_submission_ids"
-        ] = submission_id
+        update.setdefault("$addToSet", {})["completion_submission_ids"] = submission_id
 
     result = get_db()["habits"].update_one(
         {**query, **expected},
@@ -1573,9 +1573,7 @@ def record_habit_completion(habit_id):
             flash("This completion form has already been submitted.", "error")
             return redirect(url_for("habit_history", habit_id=habit_id))
 
-        selected, error = _validate_completion_date(
-            selected_value, habit, today
-        )
+        selected, error = _validate_completion_date(selected_value, habit, today)
 
         if error:
             status_code = 400
@@ -1629,6 +1627,7 @@ def record_habit_completion(habit_id):
         submission_token=submission_token,
     ), status_code
 
+
 @app.route("/habits/<habit_id>/complete", methods=["POST"])
 def complete_habit(habit_id):
     """Record one check-in for an owned habit."""
@@ -1663,15 +1662,17 @@ def complete_habit(habit_id):
 
     period_completed = progress["completed"] + 1
 
-    return jsonify({
-        "habit_id": habit_id,
-        "completed": period_completed >= progress["target"],
-        "completed_date": today_str,
-        "count": new_count,
-        "period_completed": period_completed,
-        "target": progress["target"],
-        "message": "Habit check-in recorded",
-    }), 200
+    return jsonify(
+        {
+            "habit_id": habit_id,
+            "completed": period_completed >= progress["target"],
+            "completed_date": today_str,
+            "count": new_count,
+            "period_completed": period_completed,
+            "target": progress["target"],
+            "message": "Habit check-in recorded",
+        }
+    ), 200
 
 
 @app.route("/habits/<habit_id>/uncomplete", methods=["POST"])
@@ -1699,15 +1700,18 @@ def uncomplete_habit(habit_id):
 
     period_completed = max(progress["completed"] - 1, 0)
 
-    return jsonify({
-        "habit_id": habit_id,
-        "completed": period_completed >= progress["target"],
-        "completed_date": today_str,
-        "count": new_count,
-        "period_completed": period_completed,
-        "target": progress["target"],
-        "message": "Habit check-in undone",
-    }), 200
+    return jsonify(
+        {
+            "habit_id": habit_id,
+            "completed": period_completed >= progress["target"],
+            "completed_date": today_str,
+            "count": new_count,
+            "period_completed": period_completed,
+            "target": progress["target"],
+            "message": "Habit check-in undone",
+        }
+    ), 200
+
 
 def _parse_history_row(row):
     if row["completed_date"]:
@@ -1721,6 +1725,7 @@ def _parse_history_row(row):
     if row["status"]:
         raise ValueError("A history status requires a completion date.")
     return None
+
 
 def _parse_goal_settings(value, current_target, frequency):
     """Validate optional progressive-goal metadata from a habit backup."""
@@ -1750,15 +1755,10 @@ def _parse_goal_settings(value, current_target, frequency):
         raise ValueError("Goal settings require a target history list.")
 
     if not history and initial_target != current_target:
-        raise ValueError(
-            "Without target history, the initial target must match "
-            "the habit target."
-        )
+        raise ValueError("Without target history, the initial target must match the habit target.")
     previous_date = None
     for change in history:
-        if not isinstance(change, dict) or set(change) != {
-            "effective_date", "target"
-        }:
+        if not isinstance(change, dict) or set(change) != {"effective_date", "target"}:
             raise ValueError("Invalid target history entry.")
 
         raw_date = change["effective_date"]
@@ -1802,23 +1802,17 @@ def _parse_goal_settings(value, current_target, frequency):
 
     return settings
 
+
 def _parse_habit_file(payload):
     """Validate a habit file before writing anything to the database."""
     reader = csv.DictReader(
         io.StringIO(payload.decode("utf-8-sig"), newline=""),
         strict=True,
     )
-    has_goal_settings = reader.fieldnames == [
-        *HABIT_FILE_FIELDS, "count", "goal_settings"
-    ]
-    has_counts = (
-        reader.fieldnames == [*HABIT_FILE_FIELDS, "count"]
-        or has_goal_settings
-    )
+    has_goal_settings = reader.fieldnames == [*HABIT_FILE_FIELDS, "count", "goal_settings"]
+    has_counts = reader.fieldnames == [*HABIT_FILE_FIELDS, "count"] or has_goal_settings
     if reader.fieldnames != HABIT_FILE_FIELDS and not has_counts:
-        raise ValueError(
-            "The file must contain the supported habit columns in order."
-        )
+        raise ValueError("The file must contain the supported habit columns in order.")
 
     details = None
     completed_dates = []
@@ -1848,29 +1842,19 @@ def _parse_habit_file(payload):
             raw_count = row["count"]
             if status == "completed":
                 if not raw_count.isdigit() or int(raw_count) < 1:
-                    raise ValueError(
-                        "Completed history must have a positive count."
-                    )
+                    raise ValueError("Completed history must have a positive count.")
                 count = int(raw_count)
             else:
                 if raw_count not in ("", "0"):
-                    raise ValueError(
-                        "Skipped history cannot have completions."
-                    )
+                    raise ValueError("Skipped history cannot have completions.")
                 count = 0
             if history_date in completion_counts:
                 previous = completion_counts[history_date]
                 if previous != (status, count):
-                    raise ValueError(
-                        "Conflicting history entries for the same date."
-                    )
+                    raise ValueError("Conflicting history entries for the same date.")
             else:
                 completion_counts[history_date] = (status, count)
-        dates = (
-            completed_dates
-            if status == "completed"
-            else skipped_dates
-        )
+        dates = completed_dates if status == "completed" else skipped_dates
         if history_date not in dates:
             dates.append(history_date)
 
@@ -1884,9 +1868,7 @@ def _parse_habit_file(payload):
         raise ValueError("Choose a supported frequency.")
     created_at = details["created_at"]
     if created_at:
-        created_at = datetime.fromisoformat(
-            created_at.replace("Z", "+00:00")
-        )
+        created_at = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
         if created_at.tzinfo is None:
             created_at = created_at.replace(tzinfo=timezone.utc)
         created_at = created_at.astimezone(timezone.utc)
@@ -1908,8 +1890,7 @@ def _parse_habit_file(payload):
                 "status": status,
                 "count": count,
             }
-            for history_date, (status, count)
-            in completion_counts.items()
+            for history_date, (status, count) in completion_counts.items()
         ]
     if has_goal_settings:
         habit.update(
@@ -1920,6 +1901,7 @@ def _parse_habit_file(payload):
             )
         )
     return habit
+
 
 def _format_export_datetime(value):
     if not isinstance(value, datetime):
@@ -1979,10 +1961,7 @@ def export_habit(habit_id):
         or bool(habit.get("goal_suggestion_last_decision"))
     )
     has_multiple_checkins = any(
-        status == "completed"
-        and completion_count_on(
-            habit, date.fromisoformat(history_date)
-        ) > 1
+        status == "completed" and completion_count_on(habit, date.fromisoformat(history_date)) > 1
         for history_date, status in history_rows
         if history_date
     )
@@ -2033,9 +2012,7 @@ def export_habit(habit_id):
 
         if has_counts:
             row["count"] = (
-                completion_count_on(
-                    habit, date.fromisoformat(history_date)
-                )
+                completion_count_on(habit, date.fromisoformat(history_date))
                 if history_date and status == "completed"
                 else 0
             )
@@ -2052,6 +2029,7 @@ def export_habit(habit_id):
     )
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
 
 def _goal_decision_query(query, habit):
     """Require eligibility-related data to match the snapshot we checked."""
@@ -2104,10 +2082,8 @@ def decide_goal_increase(habit_id, decision):
         )
 
     if (
-        request.form.get("current_target")
-        != str(suggestion["current_target"])
-        or request.form.get("effective_date")
-        != suggestion["effective_date"]
+        request.form.get("current_target") != str(suggestion["current_target"])
+        or request.form.get("effective_date") != suggestion["effective_date"]
     ):
         abort(
             409,
@@ -2119,10 +2095,7 @@ def decide_goal_increase(habit_id, decision):
     }
 
     if decision == "accept":
-        history = [
-            dict(change)
-            for change in habit.get("target_history") or []
-        ]
+        history = [dict(change) for change in habit.get("target_history") or []]
         history.append(
             {
                 "effective_date": suggestion["effective_date"],
@@ -2134,10 +2107,7 @@ def decide_goal_increase(habit_id, decision):
         updates.update(
             {
                 "initial_target": max(
-                    int(
-                        habit.get("initial_target")
-                        or suggestion["current_target"]
-                    ),
+                    int(habit.get("initial_target") or suggestion["current_target"]),
                     1,
                 ),
                 "target": suggestion["suggested_target"],
@@ -2166,12 +2136,11 @@ def decide_goal_increase(habit_id, decision):
 
     return redirect(url_for("habit_dashboard"))
 
+
 def _target_edit_updates(habit, target, frequency, today):
     """Schedule daily target edits without changing today's target."""
     old_frequency = habit.get("frequency") or "daily"
-    has_dated_targets = (
-        "initial_target" in habit or bool(habit.get("target_history"))
-    )
+    has_dated_targets = "initial_target" in habit or bool(habit.get("target_history"))
 
     if frequency != old_frequency and has_dated_targets:
         raise ValueError(
@@ -2203,12 +2172,11 @@ def _target_edit_updates(habit, target, frequency, today):
         )
 
     return {
-        "initial_target": max(
-            int(habit.get("initial_target") or stored_target), 1
-        ),
+        "initial_target": max(int(habit.get("initial_target") or stored_target), 1),
         "target_history": history,
         "goal_suggestion_last_decision": today.isoformat(),
     }
+
 
 @app.route("/habits/<habit_id>/edit", methods=["GET", "POST"])
 def edit_habit(habit_id):
@@ -2230,6 +2198,8 @@ def edit_habit(habit_id):
         "when_missed": habit.get("when_missed") or "fail",
         "reminder_weekdays": habit.get("reminder_weekdays") or [],
         "reminder_month_day": habit.get("reminder_month_day") or "",
+        "completion_rate_enabled": habit.get("completion_rate_enabled", False),
+        "completion_rate_periods": str(habit.get("completion_rate_periods", 7)),
     }
 
     if request.method == "POST":
@@ -2237,8 +2207,19 @@ def edit_habit(habit_id):
         form = {
             key: request.form.get(key, "").strip()
             for key in form
-            if key not in ("reminder_weekdays",)
+            if key not in ("reminder_weekdays", "completion_rate_enabled")
         }
+        form["completion_rate_enabled"] = request.form.get("completion_rate_enabled") == "on"
+        form["completion_rate_periods"] = request.form.get(
+            "completion_rate_periods",
+            str(habit.get("completion_rate_periods", 7)),
+        ).strip()
+        try:
+            completion_rate_periods = int(form["completion_rate_periods"])
+        except ValueError:
+            completion_rate_periods = 0
+        if completion_rate_periods < 1:
+            errors.append("Enter a whole number of 1 or more for the completion percentage.")
         form["reminder_weekdays"] = request.form.getlist("reminder_weekdays")
         form["reminder_enabled"] = request.form.get("reminder_enabled") == "on"
         if form["frequency"] == habit.get("frequency"):
@@ -2247,23 +2228,21 @@ def edit_habit(habit_id):
             if "reminder_month_day" not in request.form:
                 form["reminder_month_day"] = habit.get("reminder_month_day") or ""
 
-        errors, target = _validate_habit_form(
+        form_errors, target = _validate_habit_form(
             form,
             max_name_length=100,
             allow_legacy_schedule=(
-                "reminder_weekdays" not in request.form
-                and "reminder_month_day" not in request.form
+                "reminder_weekdays" not in request.form and "reminder_month_day" not in request.form
             ),
         )
+        errors.extend(form_errors)
         start_date, start_date_error = _parse_start_date(
             form["start_date"], today, current=habit.get("start_date")
         )
         if start_date_error:
             errors.append(start_date_error)
 
-        when_missed, when_missed_error = _parse_when_missed(
-            form["when_missed"]
-        )
+        when_missed, when_missed_error = _parse_when_missed(form["when_missed"])
         if when_missed_error:
             errors.append(when_missed_error)
 
@@ -2296,15 +2275,15 @@ def edit_habit(habit_id):
                         "reminder_weekdays": form["reminder_weekdays"],
                         "reminder_month_day": form["reminder_month_day"],
                         **target_updates,
+                        "completion_rate_enabled": form["completion_rate_enabled"],
+                        "completion_rate_periods": completion_rate_periods,
                     }
                 },
             )
             if result.matched_count == 0:
                 abort(
                     409,
-                    description=(
-                        "This habit changed. Reload the Edit page and try again."
-                    ),
+                    description=("This habit changed. Reload the Edit page and try again."),
                 )
             return redirect(url_for("habit_dashboard"))
 
@@ -2316,9 +2295,7 @@ def edit_habit(habit_id):
         frequency_choices=FREQUENCY_CHOICES,
         editing=True,
         current_daily_target=(
-            target_on(habit, today)
-            if habit.get("frequency") == "daily"
-            else None
+            target_on(habit, today) if habit.get("frequency") == "daily" else None
         ),
         habit_id=habit_id,
         today=today.isoformat(),

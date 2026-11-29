@@ -163,9 +163,12 @@ def test_weekly_streak_is_counted_in_weeks():
         target=2,
         created_at=datetime(2026, 10, 12),
         completed_dates=[
-            "2026-10-13", "2026-10-15",  # week of 10/12
-            "2026-10-20", "2026-10-22",  # week of 10/19
-            "2026-10-27", "2026-10-29",  # week of 10/26
+            "2026-10-13",
+            "2026-10-15",  # week of 10/12
+            "2026-10-20",
+            "2026-10-22",  # week of 10/19
+            "2026-10-27",
+            "2026-10-29",  # week of 10/26
         ],
     )
 
@@ -248,9 +251,7 @@ def shown_count(panel, habit_id):
 
 
 def test_dashboard_replaces_the_placeholder_with_a_streak_panel(logged_in, habits, real_today):
-    habit_id = add_habit(
-        habits, "Read", days_before(real_today, 1, 2, 3), datetime(2026, 1, 1)
-    )
+    habit_id = add_habit(habits, "Read", days_before(real_today, 1, 2, 3), datetime(2026, 1, 1))
 
     response = logged_in.get("/dashboard")
     panel = streak_panel(response)
@@ -259,14 +260,12 @@ def test_dashboard_replaces_the_placeholder_with_a_streak_panel(logged_in, habit
     assert "Current Streak" in panel
     assert "Read" in panel
     assert shown_count(panel, habit_id) == 3
-    assert 'data-streak-unit>days<' in slide_for(panel, habit_id)
+    assert "data-streak-unit>days<" in slide_for(panel, habit_id)
     assert "Consecutive days where you hit your target." in panel
     assert f'href="/habits/{habit_id}/history"' in panel
 
 
-def test_dashboard_panel_has_one_slide_per_habit_in_dashboard_order(
-    logged_in, habits, real_today
-):
+def test_dashboard_panel_has_one_slide_per_habit_in_dashboard_order(logged_in, habits, real_today):
     older = add_habit(habits, "Stretch", [], datetime(2026, 1, 1))
     newer = add_habit(habits, "Journal", days_before(real_today, 1), datetime(2026, 2, 1))
     weekly = add_habit(habits, "Long run", [], datetime(2026, 3, 1), frequency="weekly")
@@ -277,8 +276,8 @@ def test_dashboard_panel_has_one_slide_per_habit_in_dashboard_order(
     assert panel.index(weekly) < panel.index(newer) < panel.index(older)
     assert "1 / 3" in panel
     assert 'aria-label="Next habit"' in panel
-    assert 'data-streak-unit>weeks<' in slide_for(panel, weekly)
-    assert 'data-streak-unit>day<' in slide_for(panel, newer)
+    assert "data-streak-unit>weeks<" in slide_for(panel, weekly)
+    assert "data-streak-unit>day<" in slide_for(panel, newer)
 
 
 def test_single_habit_has_no_flip_buttons(logged_in, habits, real_today):
@@ -302,12 +301,17 @@ def test_completing_and_undoing_from_the_dashboard_recalculates_the_streak(
     habit_id = add_habit(habits, "Read", days_before(real_today, 1, 2), datetime(2026, 1, 1))
     assert shown_count(streak_panel(logged_in.get("/dashboard")), habit_id) == 2
 
-    assert logged_in.post(f"/habits/{habit_id}/complete", data={"csrf_token": CSRF}).status_code == 200
+    assert (
+        logged_in.post(f"/habits/{habit_id}/complete", data={"csrf_token": CSRF}).status_code == 200
+    )
     panel = streak_panel(logged_in.get("/dashboard"))
     assert shown_count(panel, habit_id) == 3
     assert "In a row, including today" in slide_for(panel, habit_id)
 
-    assert logged_in.post(f"/habits/{habit_id}/uncomplete", data={"csrf_token": CSRF}).status_code == 200
+    assert (
+        logged_in.post(f"/habits/{habit_id}/uncomplete", data={"csrf_token": CSRF}).status_code
+        == 200
+    )
     assert shown_count(streak_panel(logged_in.get("/dashboard")), habit_id) == 2
 
 

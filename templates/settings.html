@@ -94,6 +94,24 @@
             </div>
         </form>
 
+        <section class="mt-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6" aria-labelledby="import-habit-heading">
+            <h2 id="import-habit-heading" class="text-lg font-bold text-slate-900">Import a habit</h2>
+            <p class="mt-1 text-sm text-slate-500">
+                Restore a habit and its completion history from a .habit export file.
+            </p>
+            <form action="{{ url_for('import_habit') }}" method="post" enctype="multipart/form-data"
+                  class="mt-4 flex flex-wrap items-center gap-3">
+                <input type="hidden" name="csrf_token" value="{{ habit_csrf_token }}">
+                <label for="habit-file" class="font-medium text-slate-700">Habit file</label>
+                <input id="habit-file" name="file" type="file" accept=".habit" required
+                       class="text-sm text-slate-600">
+                <button type="submit"
+                        class="rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700">
+                    Import
+                </button>
+            </form>
+        </section>
+
         <section class="mt-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6" aria-labelledby="passcode-heading">
             <h2 id="passcode-heading" class="text-lg font-bold text-slate-900">App passcode</h2>
             <p class="mt-1 text-sm text-slate-500">

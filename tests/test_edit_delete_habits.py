@@ -1,5 +1,8 @@
+import re
 from datetime import date, datetime
+
 import pytest
+
 from progress import target_on
 
 OWNER_EMAIL = "person@example.com"
@@ -12,6 +15,7 @@ UPDATED_FORM = {
     "reminder_enabled": "on",
     "reminder_time": "08:00",
     "reminder_timezone": "UTC",
+    "completion_rate_periods": "7",
 }
 
 
@@ -52,6 +56,9 @@ def test_edit_form_shows_current_values(client, owned_habit):
     assert b"Walk before breakfast" in response.data
     assert b"Save Changes" in response.data
     assert f'action="/habits/{owned_habit}/edit"'.encode() in response.data
+    assert b'name="completion_rate_enabled"' in response.data
+    assert b'name="completion_rate_periods"' in response.data
+    assert b'type="number"' in response.data
 
 
 def test_edit_updates_existing_habit_without_duplicate(client, habits, owned_habit):
@@ -78,8 +85,79 @@ def test_edit_updates_existing_habit_without_duplicate(client, habits, owned_hab
     assert updated["completed_dates"] == original["completed_dates"]
     assert updated["reminder_enabled"] is True
     assert updated["reminder_time"] == "08:00"
+    assert updated["completion_rate_enabled"] is False
+    assert updated["completion_rate_periods"] == 7
     assert b"Evening Walk" in response.data
     assert b"Morning Walk" not in response.data
+
+
+def test_edit_saves_completion_rate_toggle_and_period(client, habits, owned_habit):
+    token = form_token(client, owned_habit)
+
+    response = client.post(
+        f"/habits/{owned_habit}/edit",
+        data={
+            **UPDATED_FORM,
+            "completion_rate_enabled": "on",
+            "completion_rate_periods": "12",
+            "csrf_token": token,
+        },
+    )
+
+    assert response.status_code == 302
+    updated = habits.find_one({"_id": owned_habit})
+    assert updated["completion_rate_enabled"] is True
+    assert updated["completion_rate_periods"] == 12
+
+
+def test_disabling_completion_rate_keeps_its_period_count(client, habits, owned_habit):
+    habits.update_one(
+        {"_id": owned_habit},
+        {"$set": {"completion_rate_enabled": True, "completion_rate_periods": 14}},
+    )
+    token = form_token(client, owned_habit)
+
+    response = client.post(
+        f"/habits/{owned_habit}/edit",
+        data={**UPDATED_FORM, "completion_rate_periods": "14", "csrf_token": token},
+    )
+
+    assert response.status_code == 302
+    updated = habits.find_one({"_id": owned_habit})
+    assert updated["completion_rate_enabled"] is False
+    assert updated["completion_rate_periods"] == 14
+
+
+def test_dashboard_combines_current_status_and_history_rate_in_one_bar(
+    client, habits, owned_habit, monkeypatch
+):
+    monkeypatch.setattr("app.current_app_date", lambda: date(2026, 11, 4))
+    habits.update_one(
+        {"_id": owned_habit},
+        {
+            "$set": {
+                "completion_rate_enabled": True,
+                "completion_rate_periods": 2,
+                "completed_dates": ["2026-11-04"],
+                "skipped_dates": ["2026-11-02"],
+            }
+        },
+    )
+
+    response = client.get("/dashboard")
+    habit_row = re.search(
+        rb'<article data-habit-id="[^"]+".*?</article>',
+        response.data,
+        re.DOTALL,
+    )
+
+    assert response.status_code == 200
+    assert habit_row is not None
+    assert habit_row.group(0).count(b'role="progressbar"') == 1
+    assert b"Completed" not in habit_row.group(0)
+    row_text = re.sub(rb"<[^>]+>", b" ", habit_row.group(0))
+    normalized_text = re.sub(rb"\s+", b" ", row_text)
+    assert b"50% Past 2 days completed" in normalized_text
 
 
 @pytest.mark.parametrize(
@@ -117,9 +195,7 @@ def test_edit_without_schedule_fields_preserves_existing_schedule(
     assert updated["reminder_month_day"] == schedule["reminder_month_day"]
 
 
-def test_editing_frequency_ignores_schedule_for_previous_frequency(
-    client, habits, owned_habit
-):
+def test_editing_frequency_ignores_schedule_for_previous_frequency(client, habits, owned_habit):
     habits.update_one(
         {"_id": owned_habit},
         {
@@ -155,6 +231,8 @@ def test_editing_frequency_ignores_schedule_for_previous_frequency(
         ("target", "1.5"),
         ("frequency", ""),
         ("frequency", "yearly"),
+        ("completion_rate_periods", "0"),
+        ("completion_rate_periods", "1.5"),
     ],
 )
 def test_invalid_edit_does_not_change_habit(client, habits, owned_habit, field, value):
@@ -182,6 +260,11 @@ def test_invalid_edit_does_not_change_habit(client, habits, owned_habit, field, 
         ("name", "x" * 101, "Habit name must be 100 characters or fewer."),
         ("reminder_time", "25:00", "Enter a valid reminder time."),
         ("reminder_timezone", "Invalid/Timezone", "Choose a valid time zone."),
+        (
+            "completion_rate_periods",
+            "0",
+            "Enter a whole number of 1 or more for the completion percentage.",
+        ),
     ],
 )
 def test_invalid_edit_form_preserves_validation_messages(
@@ -425,6 +508,7 @@ def test_bulk_delete_duplicate_ids_count_once(client, habits, owned_habit):
     assert b'class="fixed ' in toast
     assert message in toast
 
+
 @pytest.fixture
 def daily_edit_day(monkeypatch):
     today = date(2026, 11, 22)
@@ -456,18 +540,14 @@ def add_pending_daily_target(habits, habit_id):
             "$set": {
                 "target": 2,
                 "initial_target": 1,
-                "target_history": [
-                    {"effective_date": "2026-11-23", "target": 2}
-                ],
+                "target_history": [{"effective_date": "2026-11-23", "target": 2}],
                 "goal_suggestion_last_decision": "2026-11-21",
             }
         },
     )
 
 
-def test_daily_edit_form_explains_target_timing(
-    client, habits, owned_habit, daily_edit_day
-):
+def test_daily_edit_form_explains_target_timing(client, habits, owned_habit, daily_edit_day):
     add_pending_daily_target(habits, owned_habit)
 
     response = client.get(f"/habits/{owned_habit}/edit")
@@ -479,9 +559,7 @@ def test_daily_edit_form_explains_target_timing(
     assert 'value="2"' in html
 
 
-def test_daily_target_edit_persists_tomorrow_change(
-    client, habits, owned_habit, daily_edit_day
-):
+def test_daily_target_edit_persists_tomorrow_change(client, habits, owned_habit, daily_edit_day):
     original = habits.find_one({"_id": owned_habit})
 
     response = post_daily_target_edit(client, owned_habit, 2)
@@ -491,9 +569,7 @@ def test_daily_target_edit_persists_tomorrow_change(
 
     assert saved["target"] == 2
     assert saved["initial_target"] == 1
-    assert saved["target_history"] == [
-        {"effective_date": "2026-11-23", "target": 2}
-    ]
+    assert saved["target_history"] == [{"effective_date": "2026-11-23", "target": 2}]
     assert target_on(saved, date(2026, 11, 21)) == 1
     assert target_on(saved, daily_edit_day) == 1
     assert target_on(saved, date(2026, 11, 23)) == 2
@@ -522,15 +598,10 @@ def test_description_edit_preserves_pending_daily_target(
     assert saved["description"] == "Updated description"
     assert saved["initial_target"] == original["initial_target"]
     assert saved["target_history"] == original["target_history"]
-    assert (
-        saved["goal_suggestion_last_decision"]
-        == original["goal_suggestion_last_decision"]
-    )
+    assert saved["goal_suggestion_last_decision"] == original["goal_suggestion_last_decision"]
 
 
-def test_daily_target_edit_replaces_pending_change(
-    client, habits, owned_habit, daily_edit_day
-):
+def test_daily_target_edit_replaces_pending_change(client, habits, owned_habit, daily_edit_day):
     add_pending_daily_target(habits, owned_habit)
 
     response = post_daily_target_edit(client, owned_habit, 3)
@@ -539,16 +610,12 @@ def test_daily_target_edit_replaces_pending_change(
     saved = habits.find_one({"_id": owned_habit})
 
     assert saved["target"] == 3
-    assert saved["target_history"] == [
-        {"effective_date": "2026-11-23", "target": 3}
-    ]
+    assert saved["target_history"] == [{"effective_date": "2026-11-23", "target": 3}]
     assert target_on(saved, daily_edit_day) == 1
     assert target_on(saved, date(2026, 11, 23)) == 3
 
 
-def test_daily_target_edit_can_cancel_pending_change(
-    client, habits, owned_habit, daily_edit_day
-):
+def test_daily_target_edit_can_cancel_pending_change(client, habits, owned_habit, daily_edit_day):
     add_pending_daily_target(habits, owned_habit)
 
     response = post_daily_target_edit(client, owned_habit, 1)

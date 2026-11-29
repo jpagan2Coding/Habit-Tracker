@@ -99,7 +99,7 @@ def test_dashboard_lists_only_habits_due_today(authenticated_client, habits):
     assert "Paused habit" not in todays
 
 
-def test_completed_habit_looks_different(authenticated_client, habits):
+def test_completed_habit_looks_different_without_completed_label(authenticated_client, habits):
     today = datetime.utcnow().date().isoformat()
     _add_habit(habits, "Finished habit", completed_dates=[today])
 
@@ -107,7 +107,7 @@ def test_completed_habit_looks_different(authenticated_client, habits):
     todays = _todays_section(response.get_data(as_text=True))
 
     assert "line-through" in todays
-    assert "Completed" in todays
+    assert "Completed" not in todays
 
 
 def test_message_when_nothing_scheduled_today(authenticated_client, habits):

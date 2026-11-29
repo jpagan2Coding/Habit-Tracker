@@ -53,9 +53,7 @@ def disable_shortcuts(page):
     toggle.press("Space")
 
     expect(toggle).not_to_be_checked()
-    expect(page.locator("#keyboard-shortcut-status")).to_have_text(
-        "Keyboard shortcuts disabled."
-    )
+    expect(page.locator("#keyboard-shortcut-status")).to_have_text("Keyboard shortcuts disabled.")
 
 
 def test_shortcut_accordion_starts_closed_and_toggles_by_keyboard(shortcut_page):
@@ -125,12 +123,8 @@ def test_disabled_shortcuts_do_nothing(shortcut_page, key):
     press_shortcut(page, key)
 
     expect(page).to_have_url("http://habit-tracker.test/dashboard")
-    expect(page.locator("#notification-bell")).to_have_attribute(
-        "aria-expanded", "false"
-    )
-    expect(page.locator("#keyboard-shortcut-status")).to_have_text(
-        "Keyboard shortcuts disabled."
-    )
+    expect(page.locator("#notification-bell")).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#keyboard-shortcut-status")).to_have_text("Keyboard shortcuts disabled.")
 
 
 def test_disabled_preference_survives_reload(shortcut_page):
@@ -140,9 +134,7 @@ def test_disabled_preference_survives_reload(shortcut_page):
     page.reload()
 
     expect(page.locator("#keyboard-shortcuts-enabled")).not_to_be_checked()
-    expect(page.locator("#keyboard-shortcut-status")).to_have_text(
-        "Keyboard shortcuts disabled."
-    )
+    expect(page.locator("#keyboard-shortcut-status")).to_have_text("Keyboard shortcuts disabled.")
 
 
 @pytest.mark.parametrize(
@@ -171,9 +163,7 @@ def test_shortcuts_do_not_run_in_entry_fields(shortcut_page, markup):
         page.keyboard.press(key)
 
     expect(page).to_have_url("http://habit-tracker.test/dashboard")
-    expect(page.locator("#notification-bell")).to_have_attribute(
-        "aria-expanded", "false"
-    )
+    expect(page.locator("#notification-bell")).to_have_attribute("aria-expanded", "false")
 
 
 def test_expired_sequence_does_nothing(shortcut_page):
@@ -246,14 +236,10 @@ def test_repeated_or_composing_keys_are_ignored(shortcut_page, extra):
         ),
     ],
 )
-def test_missing_target_shows_feedback(
-    shortcut_page, key, target_id, message
-):
+def test_missing_target_shows_feedback(shortcut_page, key, target_id, message):
     page = shortcut_page
 
-    page.locator(f"#{target_id}").evaluate(
-        "(element) => element.remove()"
-    )
+    page.locator(f"#{target_id}").evaluate("(element) => element.remove()")
 
     press_shortcut(page, key)
 

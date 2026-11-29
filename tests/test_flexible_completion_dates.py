@@ -7,7 +7,6 @@ import pytest
 import app as app_module
 from progress import completion_count_on
 
-
 TODAY = date(2026, 11, 22)
 
 
@@ -36,9 +35,7 @@ def make_habit(**changes):
     ["2026-11-01", "2026-11-21", "2026-11-22"],
 )
 def test_completion_date_accepts_valid_dates(value):
-    selected, error = app_module._validate_completion_date(
-        value, make_habit(), TODAY
-    )
+    selected, error = app_module._validate_completion_date(value, make_habit(), TODAY)
 
     assert selected == date.fromisoformat(value)
     assert error is None
@@ -49,36 +46,28 @@ def test_completion_date_accepts_valid_dates(value):
     ["", None, "not-a-date", "2026-02-30"],
 )
 def test_completion_date_rejects_invalid_dates(value):
-    selected, error = app_module._validate_completion_date(
-        value, make_habit(), TODAY
-    )
+    selected, error = app_module._validate_completion_date(value, make_habit(), TODAY)
 
     assert selected is None
     assert error
 
 
 def test_completion_date_requires_iso_format():
-    selected, error = app_module._validate_completion_date(
-        "20261121", make_habit(), TODAY
-    )
+    selected, error = app_module._validate_completion_date("20261121", make_habit(), TODAY)
 
     assert selected is None
     assert error
 
 
 def test_completion_date_rejects_future():
-    selected, error = app_module._validate_completion_date(
-        "2026-11-23", make_habit(), TODAY
-    )
+    selected, error = app_module._validate_completion_date("2026-11-23", make_habit(), TODAY)
 
     assert selected is None
     assert error
 
 
 def test_completion_date_rejects_before_start():
-    selected, error = app_module._validate_completion_date(
-        "2026-10-31", make_habit(), TODAY
-    )
+    selected, error = app_module._validate_completion_date("2026-10-31", make_habit(), TODAY)
 
     assert selected is None
     assert error
@@ -88,9 +77,7 @@ def test_completion_date_uses_creation_date_for_legacy_habit():
     habit = make_habit()
     habit.pop("start_date")
 
-    selected, error = app_module._validate_completion_date(
-        "2026-10-31", habit, TODAY
-    )
+    selected, error = app_module._validate_completion_date("2026-10-31", habit, TODAY)
 
     assert selected is None
     assert error
@@ -100,9 +87,7 @@ def test_completion_date_accepts_legacy_creation_day():
     habit = make_habit()
     habit.pop("start_date")
 
-    selected, error = app_module._validate_completion_date(
-        "2026-11-01", habit, TODAY
-    )
+    selected, error = app_module._validate_completion_date("2026-11-01", habit, TODAY)
 
     assert selected == date(2026, 11, 1)
     assert error is None
@@ -125,13 +110,9 @@ def test_completion_date_rejects_inactive_habit(status):
     ["2026-11-10", "2026-11-11", "2026-11-12"],
 )
 def test_completion_date_rejects_break_including_boundaries(value):
-    habit = make_habit(
-        breaks=[{"start": "2026-11-10", "end": "2026-11-12"}]
-    )
+    habit = make_habit(breaks=[{"start": "2026-11-10", "end": "2026-11-12"}])
 
-    selected, error = app_module._validate_completion_date(
-        value, habit, TODAY
-    )
+    selected, error = app_module._validate_completion_date(value, habit, TODAY)
 
     assert selected is None
     assert error
@@ -139,13 +120,9 @@ def test_completion_date_rejects_break_including_boundaries(value):
 
 @pytest.mark.parametrize("value", ["2026-11-09", "2026-11-13"])
 def test_completion_date_accepts_dates_outside_break(value):
-    habit = make_habit(
-        breaks=[{"start": "2026-11-10", "end": "2026-11-12"}]
-    )
+    habit = make_habit(breaks=[{"start": "2026-11-10", "end": "2026-11-12"}])
 
-    selected, error = app_module._validate_completion_date(
-        value, habit, TODAY
-    )
+    selected, error = app_module._validate_completion_date(value, habit, TODAY)
 
     assert selected == date.fromisoformat(value)
     assert error is None
@@ -232,9 +209,7 @@ def test_record_route_saves_selected_date(completion_web, selected):
     )
 
     assert response.status_code == 302
-    assert response.headers["Location"].endswith(
-        f"/habits/{habit_id}/history"
-    )
+    assert response.headers["Location"].endswith(f"/habits/{habit_id}/history")
 
     saved = habits.find_one({"_id": habit_id})
     assert completion_count_on(saved, date.fromisoformat(selected)) == 1
@@ -250,9 +225,7 @@ def test_record_route_saves_selected_date(completion_web, selected):
     "selected",
     ["", "not-a-date", "2026-11-23", "2026-10-31"],
 )
-def test_record_route_rejects_invalid_dates_without_writing(
-    completion_web, selected
-):
+def test_record_route_rejects_invalid_dates_without_writing(completion_web, selected):
     web, habits = completion_web
     habit_id = insert_completion_habit(habits)
     data = completion_form_data(web, habit_id, selected)
@@ -428,9 +401,7 @@ def test_record_route_requires_login(completion_web, method):
     with web.session_transaction() as session:
         session.clear()
 
-    response = getattr(web, method)(
-        f"/habits/{habit_id}/record-completion"
-    )
+    response = getattr(web, method)(f"/habits/{habit_id}/record-completion")
 
     assert response.status_code == 302
     assert "/login" in response.headers["Location"]

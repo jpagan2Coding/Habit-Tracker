@@ -113,9 +113,7 @@ def test_reminders_skip_completed_goals_and_weekly_same_day_logs():
 
 
 def test_invalid_reminder_settings_are_rejected_but_disabled_settings_are_empty():
-    errors, _, _ = validate_reminder_settings(
-        "weekly", True, "09:30", "UTC", ["funday"], None
-    )
+    errors, _, _ = validate_reminder_settings("weekly", True, "09:30", "UTC", ["funday"], None)
     assert "Choose at least one valid weekday for weekly reminders." in errors
     assert validate_reminder_settings("monthly", False, "", "not-a-zone", [], "") == (
         [],
