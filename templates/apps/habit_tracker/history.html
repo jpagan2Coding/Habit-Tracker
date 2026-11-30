@@ -22,7 +22,7 @@
         </h2>
 
         <p class="mt-1 text-sm text-slate-500">
-            {{ habit.frequency | capitalize }} habit
+            {{ habit|frequency_label(true) }} habit
                 &middot; Current target: {{ current_target }}
         </p>
     </div>

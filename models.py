@@ -10,7 +10,15 @@ HABIT_FILE_FIELDS = [
     "status",
 ]
 
-FREQUENCY_CHOICES = ("daily", "weekly", "monthly")
+FREQUENCY_CHOICES = ("daily", "weekly", "monthly", "selected_days", "every_n_days")
+
+FREQUENCY_LABELS = {
+    "daily": "Daily",
+    "weekly": "Weekly",
+    "monthly": "Monthly",
+    "selected_days": "Selected days",
+    "every_n_days": "Every few days",
+}
 
 WHEN_MISSED_CHOICES = ("fail", "overdue")
 

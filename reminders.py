@@ -12,8 +12,10 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from progress import (
+    SET_DAY_FREQUENCIES,
     _completion_counts,
     current_break,
+    describe_frequency,
     is_scheduled_on,
     target_on,
 )
@@ -64,6 +66,9 @@ def format_reminder_schedule(habit):
         return f"{day_description} at {display_time}"
     if frequency == "daily":
         return f"Every day at {display_time}"
+    if frequency in SET_DAY_FREQUENCIES:
+        schedule = describe_frequency(habit)
+        return f"{schedule[:1].upper()}{schedule[1:]} at {display_time}"
     return f"{frequency.capitalize()} at {display_time}"
 
 
