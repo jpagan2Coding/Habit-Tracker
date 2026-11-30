@@ -58,7 +58,6 @@ from progress import (
     target_on,
 )
 from reminders import format_reminder_schedule, validate_reminder_settings
-from tests.test_progress import habit
 
 
 def _is_valid_timezone(name):
