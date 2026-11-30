@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from progress import (
     _completion_counts,
     current_break,
+    habit_end_day,
     is_scheduled_on,
     target_on,
 )
@@ -160,12 +161,21 @@ def reminder_due(habit, now_utc=None):
     """Return the local occurrence key when a reminder is due, otherwise None."""
     if not habit.get("reminder_enabled", True):
         return None
+    if habit.get("status", "active") in ("paused", "archived", "expired"):
+        return None
     now_utc = now_utc or datetime.now(timezone.utc)
     local_now = now_utc.astimezone(_timezone(habit.get("reminder_timezone")))
     if habit.get("reminder_time") != local_now.strftime("%H:%M"):
         return None
 
     occurrence_date = local_now.date()
+    habit_end = habit_end_day(habit)
+    utc_date = now_utc.astimezone(timezone.utc).date()
+
+    if habit_end is not None and (
+        occurrence_date > habit_end or utc_date > habit_end
+    ):
+        return None
     if not _scheduled_for_reminder(habit, occurrence_date):
         return None
     if habit.get("reminder_enabled") is True:
@@ -177,7 +187,6 @@ def reminder_due(habit, now_utc=None):
             return None
     # Breaks use UTC dates like the dashboard; checking the local date too keeps the
     # whole break quiet in the user's own time zone.
-    utc_date = now_utc.astimezone(timezone.utc).date()
     if current_break(habit, occurrence_date) or current_break(habit, utc_date):
         return None
     return f"{occurrence_date.isoformat()}:{habit.get('reminder_time')}"

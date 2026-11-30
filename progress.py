@@ -36,8 +36,14 @@ def _as_date(value):
         return date.fromisoformat(value[:10])
     return None
 
+def habit_end_day(habit):
+    """Return the last day a habit should be tracked."""
+    return _as_date(habit.get("end_date"))
 
 def _scheduled_dates(habit, start_date, end_date):
+    habit_end = habit_end_day(habit)
+    if habit_end is not None:
+        end_date = min(end_date, habit_end)
     anchor = _as_date(habit.get("start_date")) or _as_date(habit.get("created_at")) or start_date
     first = max(start_date, anchor)
     frequency = habit.get("frequency")
@@ -138,6 +144,9 @@ def goal_increase_suggestion(habit, today):
         return None
 
     if habit.get("status", "active") != "active":
+        return None
+    end = habit_end_day(habit)
+    if end is not None and end <= today:
         return None
 
     if current_break(habit, today):
@@ -325,10 +334,24 @@ def habit_periods(habit, today):
     (every needed occurrence was skipped), ``paused`` (the whole period was on a
     break), or ``in_progress`` (the current period, target not reached yet).
     """
+    habit_end = habit_end_day(habit)
+    has_ended = habit_end is not None and habit_end < today
+    if has_ended:
+        today = habit_end
     frequency = _frequency(habit)
     counts = _completion_counts(habit)
+    if habit_end is not None:
+        counts = {
+            day: count
+            for day, count in counts.items()
+            if day <= habit_end
+        }
     # a completion replaces a skip on the same day
     skipped_days = {day for day in _skipped_dates(habit) if not counts.get(day)}
+    if habit_end is not None:
+        skipped_days = {
+            day for day in skipped_days if day <= habit_end
+        }
     completed_by_period = _totals_by_period(frequency, counts.items())
     skipped_by_period = _totals_by_period(frequency, ((day, 1) for day in skipped_days))
 
@@ -357,7 +380,7 @@ def habit_periods(habit, today):
             status = "paused"
         elif needed <= 0:
             status = "skipped"
-        elif start == current:
+        elif start == current and not has_ended:
             status = "in_progress"
         else:
             status = "missed"
