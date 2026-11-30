@@ -4,8 +4,9 @@ import re
 from datetime import date, datetime, timedelta
 
 import pytest
+from bson import ObjectId
 
-from progress import habit_completion_rate, habit_periods, habit_summary
+from progress import habit_completion_rate, habit_periods, habit_streak, habit_summary
 
 OWNER_EMAIL = "person@example.com"
 
@@ -270,6 +271,33 @@ def test_habit_with_a_future_start_date_has_no_history_yet():
     assert summary["percentage"] is None
 
 
+def test_progress_reset_starts_a_fresh_history_window():
+    habit = make_habit(
+        completed_dates=days((10, 30), (10, 31), (11, 1)),
+        progress_reset_at=TODAY.isoformat(),
+    )
+
+    summary = summary_for(habit)
+    streak = habit_streak(habit, TODAY)
+
+    assert summary["periods"][-1]["start"] == TODAY
+    assert not summary["has_history"]
+    assert summary["percentage"] is None
+    assert (streak["current_streak"], streak["longest_streak"]) == (0, 0)
+
+
+def test_progress_reset_does_not_override_a_future_habit_start_date():
+    habit = make_habit(
+        start_date="2026-11-10",
+        progress_reset_at=TODAY.isoformat(),
+    )
+
+    summary = summary_for(habit)
+
+    assert summary["starts_on"] == date(2026, 11, 10)
+    assert summary["periods"] == []
+
+
 def test_days_before_the_start_date_are_not_missed():
     # created Oct 1 but set to start Nov 2: Nov 2 and 3 are the only finished days
     habit = make_habit(start_date="2026-11-02", completed_dates=days((11, 2), (11, 3)))
@@ -410,13 +438,14 @@ def card_html(html, name):
 
 @pytest.fixture
 def logged_habit(habits, logged_in):
-    habits.insert_one(
+    result = habits.insert_one(
         make_habit(
             "Read",
             created_at=datetime.utcnow() - timedelta(days=10),
             completed_dates=utc_days_ago(1, 2, 3),
         )
     )
+    return str(result.inserted_id)
 
 
 def test_summary_requires_login(client):
@@ -463,6 +492,133 @@ def test_summary_period_can_be_changed(client, logged_habit):
     assert '<option value="30" selected>' in re.sub(r"\s+", " ", html)
     assert "Completion 30%" in text
     assert "3 of 10 completions in the last 30 days" in text
+
+
+def test_reset_progress_control_requires_confirmation(client, logged_habit):
+    card = card_html(client.get("/summary").get_data(as_text=True), "Read")
+
+    assert f'action="/habits/{logged_habit}/reset-progress"' in card
+    assert 'onsubmit="return window.confirm(' in card
+    assert "Reset progress" in card
+
+
+def test_dashboard_habit_menus_offer_the_same_confirmed_reset_action(client, logged_habit):
+    html = client.get("/dashboard").get_data(as_text=True)
+    today_menu = html.split(f'id="today-actions-{logged_habit}"', 1)[1].split("</div>", 1)[0]
+    all_menu = html.split(f'id="all-actions-{logged_habit}"', 1)[1].split("</div>", 1)[0]
+
+    for menu in (today_menu, all_menu):
+        assert f'action="/habits/{logged_habit}/reset-progress"' in menu
+        assert 'name="csrf_token"' in menu
+        assert "Reset progress" in menu
+        assert "Reset all saved progress for this habit?" in menu
+
+
+def test_dashboard_habit_menus_hide_reset_without_saved_progress(client, habits, logged_in):
+    result = habits.insert_one(
+        make_habit(
+            "No history",
+            created_at=datetime.utcnow() - timedelta(days=10),
+        )
+    )
+    html = client.get("/dashboard").get_data(as_text=True)
+
+    assert f'action="/habits/{result.inserted_id}/reset-progress"' not in html
+
+
+def test_reset_progress_requires_a_valid_form_token(client, habits, logged_habit):
+    before = habits.find_one({"_id": ObjectId(logged_habit)})
+
+    response = client.post(f"/habits/{logged_habit}/reset-progress")
+
+    assert response.status_code == 400
+    assert habits.find_one({"_id": ObjectId(logged_habit)}) == before
+
+
+def test_reset_progress_clears_logs_and_starts_fresh_without_changing_habit(
+    client, habits, logged_habit, monkeypatch
+):
+    reset_date = date(2026, 11, 28)
+    monkeypatch.setattr("app.current_app_date", lambda: reset_date)
+    before = habits.find_one({"_id": ObjectId(logged_habit)})
+
+    client.get("/summary")
+    with client.session_transaction() as session:
+        csrf_token = session["habit_form_token"]
+
+    response = client.post(
+        f"/habits/{logged_habit}/reset-progress",
+        data={"csrf_token": csrf_token},
+    )
+
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/summary")
+
+    after = habits.find_one({"_id": ObjectId(logged_habit)})
+    reset_fields = {
+        "completed_dates",
+        "completion_history",
+        "skipped_dates",
+        "progress_reset_at",
+    }
+    assert {key: value for key, value in after.items() if key not in reset_fields} == {
+        key: value for key, value in before.items() if key not in reset_fields
+    }
+    assert after["completed_dates"] == []
+    assert after["completion_history"] == []
+    assert after["skipped_dates"] == []
+    assert after["progress_reset_at"] == reset_date.isoformat()
+
+    card = card_html(client.get("/summary").get_data(as_text=True), "Read")
+    assert "Not enough history yet" in card
+    assert "Current streak" not in card
+    assert "Reset progress" not in card
+
+
+def test_cannot_reset_another_users_habit(client, habits, logged_in):
+    result = habits.insert_one(
+        make_habit(
+            "Private",
+            user_email="another@example.com",
+            completed_dates=utc_days_ago(1),
+        )
+    )
+    client.get("/summary")
+    with client.session_transaction() as session:
+        csrf_token = session["habit_form_token"]
+
+    response = client.post(
+        f"/habits/{result.inserted_id}/reset-progress",
+        data={"csrf_token": csrf_token},
+    )
+
+    assert response.status_code == 404
+    assert habits.find_one({"_id": result.inserted_id})["completed_dates"]
+
+
+def test_reset_progress_is_unavailable_without_saved_history(client, habits, logged_in):
+    result = habits.insert_one(
+        make_habit(
+            "No history",
+            created_at=datetime.utcnow() - timedelta(days=10),
+        )
+    )
+    habit_id = str(result.inserted_id)
+
+    card = card_html(client.get("/summary").get_data(as_text=True), "No history")
+    assert "Reset progress" not in card
+
+    with client.session_transaction() as session:
+        csrf_token = session["habit_form_token"]
+    response = client.post(
+        f"/habits/{habit_id}/reset-progress",
+        data={"csrf_token": csrf_token},
+    )
+
+    assert response.status_code == 302
+    unchanged = habits.find_one({"_id": result.inserted_id})
+    assert "progress_reset_at" not in unchanged
+    assert unchanged["completed_dates"] == []
 
 
 @pytest.mark.parametrize("period", ["14", "abc", ""])

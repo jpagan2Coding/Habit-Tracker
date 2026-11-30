@@ -91,6 +91,10 @@ streak straight away. The rule lives in `progress.py` (`habit_periods`,
 `streaks`, `habit_streak`) and is shared by the Dashboard, History, and Summary
 pages.
 
+On the Summary page, **Reset progress** clears a habit's saved completion and
+skip history after confirmation. The habit and its settings remain unchanged;
+streak and completion metrics start fresh from the reset date.
+
 ## App Passcode
 
 Users can lock the app with a passcode from **Settings → App passcode**. The

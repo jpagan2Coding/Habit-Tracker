@@ -727,6 +727,7 @@ def habit_dashboard():
 
     # show each habit's start date in All My Habits and flag ones that haven't started
     for habit in habits:
+        habit["has_saved_progress"] = _has_saved_habit_progress(habit)
         start_date = habit.get("start_date")
         habit["upcoming"] = bool(start_date) and start_date > today
         end_date = habit.get("end_date")
@@ -865,6 +866,12 @@ def _selected_progress_period():
     return period if period in VALID_PROGRESS_PERIODS else 7
 
 
+def _has_saved_habit_progress(habit):
+    return any(
+        habit.get(field) for field in ("completed_dates", "completion_history", "skipped_dates")
+    )
+
+
 @app.route("/summary")
 @login_required
 def summary():
@@ -878,10 +885,50 @@ def summary():
     return render_template(
         "apps/habit_tracker/summary.html",
         page_id="summary",
-        habit_summaries=[(habit, habit_summary(habit, today, period_days)) for habit in habits],
+        habit_summaries=[
+            (
+                habit,
+                habit_summary(habit, today, period_days),
+                _has_saved_habit_progress(habit),
+            )
+            for habit in habits
+        ],
         period_days=period_days,
         progress_periods=VALID_PROGRESS_PERIODS,
+        habit_csrf_token=_habit_form_token(),
     )
+
+
+@app.route("/habits/<habit_id>/reset-progress", methods=["POST"])
+@login_required
+def reset_habit_progress(habit_id):
+    """Clear saved progress while preserving the habit and its settings."""
+    query, habit = _owned_habit(habit_id)
+    _validate_habit_form_token()
+
+    if not _has_saved_habit_progress(habit):
+        flash("This habit has no saved progress to reset.", "error")
+        return redirect(url_for("summary"))
+
+    result = get_db()["habits"].update_one(
+        _goal_decision_query(query, habit),
+        {
+            "$set": {
+                "completed_dates": [],
+                "completion_history": [],
+                "skipped_dates": [],
+                "progress_reset_at": current_app_date().isoformat(),
+            }
+        },
+    )
+    if result.matched_count == 0:
+        abort(
+            409,
+            description="This habit changed. Reload Summary and try again.",
+        )
+
+    flash("Habit progress has been reset.", "success")
+    return redirect(url_for("summary"))
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -2292,6 +2339,7 @@ def _goal_decision_query(query, habit):
         "skipped_dates",
         "breaks",
         "goal_suggestion_last_decision",
+        "progress_reset_at",
     )
     conditions = [dict(query)]
     for field in fields:

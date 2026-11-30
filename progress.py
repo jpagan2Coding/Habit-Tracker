@@ -47,7 +47,8 @@ def _scheduled_dates(habit, start_date, end_date):
     if habit_end is not None:
         end_date = min(end_date, habit_end)
     anchor = _as_date(habit.get("start_date")) or _as_date(habit.get("created_at")) or start_date
-    first = max(start_date, anchor)
+    reset_day = _as_date(habit.get("progress_reset_at"))
+    first = max(start_date, anchor, reset_day or anchor)
     frequency = habit.get("frequency")
     current = first
     dates = []
@@ -125,13 +126,16 @@ def current_break(habit, on_date):
 
 def _completion_counts(habit):
     counts = {}
+    reset_day = _as_date(habit.get("progress_reset_at"))
     history = habit.get("completion_history") or []
     for record in history:
         if not isinstance(record, dict):
             continue
         record_date = _as_date(record.get("date"))
+        if record_date is None or (reset_day and record_date < reset_day):
+            continue
         status = record.get("status", "completed")
-        if record_date is None or status not in COMPLETION_STATUSES:
+        if status not in COMPLETION_STATUSES:
             continue
         try:
             count = int(record.get("count", 1))
@@ -141,7 +145,11 @@ def _completion_counts(habit):
 
     for completed_date in habit.get("completed_dates", []):
         parsed_date = _as_date(completed_date)
-        if parsed_date is not None and parsed_date not in counts:
+        if (
+            parsed_date is not None
+            and (reset_day is None or parsed_date >= reset_day)
+            and parsed_date not in counts
+        ):
             counts[parsed_date] = 1
     return counts
 
@@ -339,12 +347,21 @@ def _skipped_dates(habit):
         if isinstance(record, dict) and record.get("status") == "skipped":
             skipped.add(_as_date(record.get("date")))
     skipped.discard(None)
+    reset_day = _as_date(habit.get("progress_reset_at"))
+    if reset_day:
+        skipped = {day for day in skipped if day >= reset_day}
     return skipped
 
 
 def _start_day(habit):
-    """The day a habit begins: its chosen start date, or the day it was created."""
-    return _as_date(habit.get("start_date")) or _as_date(habit.get("created_at"))
+    """The first day counted for progress, including a deliberate progress reset."""
+    start_day = _as_date(habit.get("start_date")) or _as_date(habit.get("created_at"))
+    reset_day = _as_date(habit.get("progress_reset_at"))
+    if start_day is None:
+        return reset_day
+    if reset_day is None:
+        return start_day
+    return max(start_day, reset_day)
 
 
 def _break_days(habit, start, end, counts):
