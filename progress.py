@@ -26,6 +26,8 @@ from math import ceil
 VALID_PROGRESS_PERIODS = (7, 30, 90)
 COMPLETION_STATUSES = {"completed", "skipped", "missed", "undone"}
 
+SET_DAY_FREQUENCIES = ("selected_days", "every_n_days")
+WEEKDAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 def _as_date(value):
     if isinstance(value, datetime):
@@ -57,6 +59,8 @@ def _scheduled_dates(habit, start_date, end_date):
             and days_since_anchor % 7 == 0
             or frequency == "monthly"
             and current.day == min(anchor.day, monthrange(current.year, current.month)[1])
+            or frequency in SET_DAY_FREQUENCIES
+            and is_habit_day(habit, current)
         )
         if is_scheduled:
             dates.append(current)
@@ -68,6 +72,45 @@ def is_scheduled_on(habit, on_date):
     """Return whether a habit has a scheduled occurrence on one date."""
     return bool(_scheduled_dates(habit, on_date, on_date))
 
+def is_habit_day(habit, day):
+    """Return whether ``day`` is one of the habit's own days.
+
+    Only "selected days" and "every N days" habits skip days. Daily, weekly and
+    monthly habits can be done on any day, so every day counts for them.
+    """
+    frequency = habit.get("frequency")
+
+    if frequency == "selected_days":
+        weekday = WEEKDAY_NAMES[day.weekday()]
+        return weekday in (habit.get("frequency_days") or [])
+
+    if frequency == "every_n_days":
+        first_day = _start_day(habit)
+        if first_day is None:
+            return True
+        interval = max(int(habit.get("frequency_interval") or 1), 1)
+        days_since_start = (day - first_day).days
+        return days_since_start >= 0 and days_since_start % interval == 0
+
+    return True
+
+
+def describe_frequency(habit):
+    """Return a habit's frequency in words, like "weekly" or "every 3 days"."""
+    frequency = habit.get("frequency") or "daily"
+
+    if frequency == "selected_days":
+        days = habit.get("frequency_days") or []
+        short_names = [day[:3].capitalize() for day in WEEKDAY_NAMES if day in days]
+        return ", ".join(short_names)
+
+    if frequency == "every_n_days":
+        interval = max(int(habit.get("frequency_interval") or 1), 1)
+        if interval == 1:
+            return "every day"
+        return f"every {interval} days"
+
+    return frequency
 
 def current_break(habit, on_date):
     """Return the break that covers ``on_date``, or None when the habit isn't on one."""
@@ -366,6 +409,9 @@ def habit_periods(habit, today):
     periods = []
     while start <= current:
         next_start = _next_period_start(frequency, start)
+        if not is_habit_day(habit, start):
+            start = next_start
+            continue
         end = next_start - timedelta(days=1)
         completed = completed_by_period.get(start, 0)
         skipped = skipped_by_period.get(start, 0)

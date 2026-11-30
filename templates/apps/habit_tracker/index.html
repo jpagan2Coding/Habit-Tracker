@@ -98,11 +98,47 @@
                         {% for choice in frequency_choices %}
                         <option value="{{ choice }}"
                                 {% if form.frequency == choice %}selected{% endif %}>
-                            {{ choice|capitalize }}
+                            {{ FREQUENCY_LABELS[choice] }}
                         </option>
                         {% endfor %}
                     </select>
                 </div>
+            </div>
+            <fieldset id="selected-days-fields" {% if form.frequency != "selected_days" %}hidden{% endif %}>
+                <legend class="mb-2 block text-sm font-semibold text-slate-700">
+                    Repeat on
+                </legend>
+                <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {% for day in ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] %}
+                    <label class="flex items-center gap-2 text-sm text-slate-700">
+                        <input type="checkbox" name="frequency_days" value="{{ day }}"
+                               {% if day in form.frequency_days %}checked{% endif %}
+                               class="h-4 w-4 rounded border-slate-300">
+                        {{ day|capitalize }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+
+            <div id="interval-fields" {% if form.frequency != "every_n_days" %}hidden{% endif %}>
+                <label for="habit-frequency-interval"
+                       class="mb-2 block text-sm font-semibold text-slate-700">
+                    Repeat every
+                </label>
+                <div class="flex items-center gap-3">
+                    <input type="number"
+                           id="habit-frequency-interval"
+                           name="frequency_interval"
+                           min="1"
+                           max="365"
+                           placeholder="3"
+                           value="{{ form.frequency_interval }}"
+                           class="w-24 rounded-lg border border-slate-300 px-4 py-2.5">
+                    <span class="text-sm text-slate-700">days</span>
+                </div>
+                <p class="mt-1 text-sm text-slate-500">
+                    Counted from the start date. For example, 2 means every other day.
+                </p>
             </div>
             <div>
                 <label for="habit-start-date"
@@ -278,4 +314,5 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/reminders.js') }}"></script>
+<script src="{{ url_for('static', filename='js/habit-frequency.js') }}"></script>
 {% endblock %}

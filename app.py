@@ -31,7 +31,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
-from models import FREQUENCY_CHOICES, HABIT_FILE_FIELDS, PAUSE_DURATIONS, WHEN_MISSED_CHOICES
+from models import FREQUENCY_CHOICES, FREQUENCY_LABELS, HABIT_FILE_FIELDS, PAUSE_DURATIONS, WHEN_MISSED_CHOICES
 from passcode import (
     PASSCODE_MAX_LENGTH,
     PASSCODE_MIN_LENGTH,
@@ -40,16 +40,20 @@ from passcode import (
     validate_new_passcode,
 )
 from progress import (
+    SET_DAY_FREQUENCIES,
     VALID_PROGRESS_PERIODS,
+    WEEKDAY_NAMES,
     build_habit_history,
     calculate_overall_progress,
     completion_count_on,
     current_break,
     current_period_progress,
+    describe_frequency,
     goal_increase_suggestion,
     habit_completion_rate,
     habit_streak,
     habit_summary,
+    is_habit_day,
     period_start,
     target_on,
 )
@@ -112,7 +116,7 @@ def _validate_habit_form(
 
 
 def _parse_start_date(value, today, current=None):
-    """Check the start date from the habit form (US-23).
+    """Check the start date from the habit form.
 
     Returns (start_date, error). A blank field keeps the current start date,
     and keeping a habit's existing start date is always allowed, even after
@@ -152,7 +156,7 @@ def _parse_end_date(value, start_date, today, current=None):
     return end.isoformat(), None
 
 def _parse_when_missed(value):
-    """Check the "If I miss it" choice from the habit form (US-24).
+    """Check the "If I miss it" choice from the habit form.
 
     Returns (when_missed, error). A blank choice means "fail", which is how
     habits worked before this setting existed.
@@ -165,6 +169,59 @@ def _parse_when_missed(value):
 
     return value, None
 
+def _parse_frequency_settings(frequency, days, interval):
+    """Check the extra settings for "selected days" and "every N days" habits.
+
+    Returns (settings, error). ``settings`` holds the fields to save on the
+    habit. Other frequencies get empty settings, which clears old ones.
+    """
+    settings = {"frequency_days": [], "frequency_interval": None}
+
+    if frequency == "selected_days":
+        chosen_days = [day for day in WEEKDAY_NAMES if day in days]
+        unknown_days = [day for day in days if day not in WEEKDAY_NAMES]
+        if not chosen_days or unknown_days:
+            return settings, "Choose at least one day for this habit."
+        settings["frequency_days"] = chosen_days
+
+    elif frequency == "every_n_days":
+        if not interval.isdigit() or not 1 <= int(interval) <= 365:
+            return settings, "Enter how many days apart, as a whole number from 1 to 365."
+        settings["frequency_interval"] = int(interval)
+
+    return settings, None
+
+
+def _frequency_for_file(habit):
+    """Write a habit's frequency for a .habit file, with its days or N when it has them."""
+    frequency = habit.get("frequency", "")
+
+    if frequency == "selected_days":
+        days = habit.get("frequency_days") or []
+        return "selected_days:" + ",".join(days)
+
+    if frequency == "every_n_days":
+        interval = habit.get("frequency_interval") or 1
+        return f"every_n_days:{interval}"
+
+    return frequency
+
+
+def _frequency_from_file(value):
+    """Read a frequency written by _frequency_for_file.
+
+    Returns (frequency, settings, error), for example "every_n_days:3" gives
+    ("every_n_days", {"frequency_interval": 3, ...}, None).
+    """
+    frequency, _, extra = value.partition(":")
+
+    if frequency not in SET_DAY_FREQUENCIES and extra:
+        return frequency, {}, "Choose a supported frequency."
+
+    days = extra.split(",") if frequency == "selected_days" else []
+    interval = extra if frequency == "every_n_days" else ""
+    settings, error = _parse_frequency_settings(frequency, days, interval)
+    return frequency, settings, error
 
 load_dotenv(Path(__file__).resolve().with_name("atlas-credentials.env"))
 
@@ -338,6 +395,8 @@ def habit_tracker():
         "when_missed": "fail",
         "reminder_weekdays": [],
         "reminder_month_day": "",
+        "frequency_days": [],
+        "frequency_interval": "",
     }
     errors = []
 
@@ -356,6 +415,8 @@ def habit_tracker():
                 "when_missed": request.form.get("when_missed", "").strip(),
                 "reminder_weekdays": request.form.getlist("reminder_weekdays"),
                 "reminder_month_day": request.form.get("reminder_month_day", "").strip(),
+                "frequency_days": request.form.getlist("frequency_days"),
+                "frequency_interval": request.form.get("frequency_interval", "").strip(),
             }
         )
 
@@ -380,6 +441,12 @@ def habit_tracker():
         if when_missed_error:
             errors.append(when_missed_error)
 
+        frequency_settings, frequency_error = _parse_frequency_settings(
+            form["frequency"], form["frequency_days"], form["frequency_interval"]
+        )
+        if frequency_error:
+            errors.append(frequency_error)
+
         if not errors:
             get_db()["habits"].insert_one(
                 {
@@ -387,6 +454,7 @@ def habit_tracker():
                     "description": form["description"] or None,
                     "target": target,
                     "frequency": form["frequency"],
+                    **frequency_settings,
                     "user_email": session.get("user_email"),
                     "created_at": datetime.utcnow(),
                     "completed_dates": [],
@@ -425,6 +493,17 @@ def is_habit_inactive(habit, today):
         or bool(end_date and end_date < today.isoformat())
     )
 
+app.jinja_env.globals["FREQUENCY_LABELS"] = FREQUENCY_LABELS
+
+
+@app.template_filter("frequency_label")
+def frequency_label(habit, capitalize_first=False):
+    """Show a habit's frequency in words, like "Mon, Wed, Fri" or "every 3 days"."""
+    label = describe_frequency(habit)
+    if capitalize_first:
+        label = label[:1].upper() + label[1:]
+    return label
+
 def is_due_today(habit, today):
     """Determine whether a habit belongs in today's habit list."""
     if is_habit_inactive(habit, today):
@@ -447,9 +526,48 @@ def is_due_today(habit, today):
     if today_count > 0 or skipped_today:
         return True
 
+    if not is_habit_day(habit, today):
+        return _missed_day_carries_over(habit, today)
+
     # Continue showing habits until the period target is reached.
     return progress["completed"] < progress["target"]
 
+def _missed_day_carries_over(habit, today):
+    """Check if an "overdue" habit with its own days missed its last day and isn't done yet.
+    The missed day carries over to every day after it until the habit is
+    completed, or skipped today. A skipped day or a day on a break isn't missed.
+    """
+    if habit.get("when_missed") != "overdue":
+        return False
+
+    # find the habit's last scheduled day before today, no further back than its start
+    earliest = _habit_start(habit) or (today - timedelta(days=366))
+    last_day = today - timedelta(days=1)
+    while last_day >= earliest and not is_habit_day(habit, last_day):
+        last_day -= timedelta(days=1)
+    if last_day < earliest:
+        return False
+
+    # a day that was skipped or on a break is excused, not missed
+    last_day_count = completion_count_on(habit, last_day)
+    skipped_dates = habit.get("skipped_dates") or []
+    if current_break(habit, last_day):
+        return False
+    if last_day.isoformat() in skipped_dates and last_day_count == 0:
+        return False
+    if last_day_count >= target_on(habit, last_day):
+        return False
+
+    # completing it on any day since then, or skipping it today, clears it
+    day = last_day + timedelta(days=1)
+    while day <= today:
+        if completion_count_on(habit, day) > 0:
+            return False
+        day += timedelta(days=1)
+    if today.isoformat() in skipped_dates:
+        return False
+
+    return True
 
 def _previous_period(frequency, today):
     """Return the first and last day of the period before the current one"""
@@ -495,6 +613,9 @@ def _validate_completion_date(value, habit, today):
     if current_break(habit, selected):
         return None, "This habit was on a break on the selected date."
 
+    if not is_habit_day(habit, selected):
+        return None, "Choose a day this habit is scheduled for."
+
     return selected, None
 
 
@@ -506,6 +627,9 @@ def is_overdue(habit, today):
     # on a break, paused, archived, expired, or not started yet
     if not is_due_today(habit, today):
         return False
+
+    if habit.get("frequency") in SET_DAY_FREQUENCIES:
+        return _missed_day_carries_over(habit, today)
 
     frequency = habit.get("frequency") or "daily"
     if frequency == "daily":
@@ -1963,8 +2087,9 @@ def _parse_habit_file(payload):
         raise ValueError("Enter a name for your habit.")
     if not details["target"].isdigit() or int(details["target"]) < 1:
         raise ValueError("Target must be a positive whole number.")
-    if details["frequency"] not in FREQUENCY_CHOICES:
-        raise ValueError("Choose a supported frequency.")
+    frequency, frequency_settings, frequency_error = _frequency_from_file(details["frequency"])
+    if frequency not in FREQUENCY_CHOICES or frequency_error:
+        raise ValueError(frequency_error or "Choose a supported frequency.")
     created_at = details["created_at"]
     if created_at:
         created_at = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
@@ -1977,11 +2102,13 @@ def _parse_habit_file(payload):
         "name": details["name"],
         "description": details["description"],
         "target": int(details["target"]),
-        "frequency": details["frequency"],
+        "frequency": frequency,
         "created_at": created_at,
         "completed_dates": completed_dates,
         "skipped_dates": skipped_dates,
     }
+    if frequency in SET_DAY_FREQUENCIES:
+        habit.update(frequency_settings)
     if has_counts:
         habit["completion_history"] = [
             {
@@ -2089,7 +2216,7 @@ def export_habit(habit_id):
         "name": habit.get("name", ""),
         "description": habit.get("description") or "",
         "target": habit.get("target", ""),
-        "frequency": habit.get("frequency", ""),
+        "frequency": _frequency_for_file(habit),
         "created_at": created_at or "",
     }
 
@@ -2320,6 +2447,8 @@ def edit_habit(habit_id):
         "reminder_month_day": habit.get("reminder_month_day") or "",
         "completion_rate_enabled": habit.get("completion_rate_enabled", False),
         "completion_rate_periods": str(habit.get("completion_rate_periods", 7)),
+        "frequency_days": habit.get("frequency_days") or [],
+        "frequency_interval": str(habit.get("frequency_interval") or ""),
     }
 
     if request.method == "POST":
@@ -2327,8 +2456,9 @@ def edit_habit(habit_id):
         form = {
             key: request.form.get(key, "").strip()
             for key in form
-            if key not in ("reminder_weekdays", "completion_rate_enabled")
+            if key not in ("reminder_weekdays", "completion_rate_enabled", "frequency_days")
         }
+        form["frequency_days"] = request.form.getlist("frequency_days")
         form["completion_rate_enabled"] = request.form.get("completion_rate_enabled") == "on"
         form["completion_rate_periods"] = request.form.get(
             "completion_rate_periods",
@@ -2378,6 +2508,12 @@ def edit_habit(habit_id):
         if when_missed_error:
             errors.append(when_missed_error)
 
+        frequency_settings, frequency_error = _parse_frequency_settings(
+            form["frequency"], form["frequency_days"], form["frequency_interval"]
+        )
+        if frequency_error:
+            errors.append(frequency_error)
+
         target_updates = {}
         if not errors:
             try:
@@ -2399,6 +2535,7 @@ def edit_habit(habit_id):
                         "description": form["description"] or None,
                         "target": target,
                         "frequency": form["frequency"],
+                        **frequency_settings,
                         "reminder_enabled": form["reminder_enabled"],
                         "reminder_time": form["reminder_time"] or None,
                         "reminder_timezone": form["reminder_timezone"] or "UTC",
