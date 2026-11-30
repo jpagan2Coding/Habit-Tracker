@@ -156,6 +156,21 @@
                 </p>
             </div>
             <div>
+                <label for="habit-end-date"
+                    class="mb-2 block text-sm font-semibold text-slate-700">
+                    End date (optional)
+                </label>
+                <input type="date"
+                    id="habit-end-date"
+                    name="end_date"
+                    value="{{ form.end_date }}"
+                    class="w-full rounded-lg border border-slate-300 px-4 py-2.5">
+                <p class="mt-1 text-sm text-slate-500">
+                    After this date, the habit will no longer appear in
+                    Today's Habits, but its completion history will be preserved.
+                </p>
+            </div>
+            <div>
                 <label for="habit-when-missed"
                        class="mb-2 block text-sm font-semibold text-slate-700">
                     If I miss it

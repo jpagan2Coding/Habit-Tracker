@@ -135,6 +135,25 @@ def _parse_start_date(value, today, current=None):
 
     return start.isoformat(), None
 
+def _parse_end_date(value, start_date, today, current=None):
+    """Validate the optional end date for a habit."""
+    if not value:
+        return None, None
+
+    try:
+        end = date.fromisoformat(value)
+    except ValueError:
+        return current, "Enter a valid end date."
+
+    start = date.fromisoformat(start_date) if start_date else today
+
+    if end < start:
+        return current, "End date cannot be before the start date."
+
+    if value != current and end < today:
+        return current, "End date cannot be in the past."
+
+    return end.isoformat(), None
 
 def _parse_when_missed(value):
     """Check the "If I miss it" choice from the habit form.
@@ -372,6 +391,7 @@ def habit_tracker():
         "reminder_time": "",
         "reminder_timezone": "UTC",
         "start_date": today.isoformat(),
+        "end_date": "",
         "when_missed": "fail",
         "reminder_weekdays": [],
         "reminder_month_day": "",
@@ -391,6 +411,7 @@ def habit_tracker():
                 "reminder_time": request.form.get("reminder_time", "").strip(),
                 "reminder_timezone": request.form.get("reminder_timezone", "UTC").strip(),
                 "start_date": request.form.get("start_date", "").strip(),
+                "end_date": request.form.get("end_date", "").strip(),
                 "when_missed": request.form.get("when_missed", "").strip(),
                 "reminder_weekdays": request.form.getlist("reminder_weekdays"),
                 "reminder_month_day": request.form.get("reminder_month_day", "").strip(),
@@ -409,6 +430,12 @@ def habit_tracker():
         start_date, start_date_error = _parse_start_date(form["start_date"], today)
         if start_date_error:
             errors.append(start_date_error)
+
+        end_date, end_date_error = _parse_end_date(
+            form["end_date"], start_date, today
+        )
+        if end_date_error:
+            errors.append(end_date_error)
 
         when_missed, when_missed_error = _parse_when_missed(form["when_missed"])
         if when_missed_error:
@@ -436,6 +463,7 @@ def habit_tracker():
                     "reminder_timezone": form["reminder_timezone"] or "UTC",
                     # a blank start date means the habit starts today
                     "start_date": start_date or today.isoformat(),
+                    "end_date": end_date,
                     "when_missed": when_missed,
                     "reminder_weekdays": form["reminder_weekdays"],
                     "reminder_month_day": form["reminder_month_day"],
@@ -456,6 +484,14 @@ def habit_tracker():
 # Habits with these statuses don't show up on the "today" list
 INACTIVE_STATUSES = ("paused", "archived", "expired")
 
+def is_habit_inactive(habit, today):
+    """Check whether a habit is inactive or has passed its end date."""
+    end_date = habit.get("end_date")
+
+    return (
+        habit.get("status", "active") in INACTIVE_STATUSES
+        or bool(end_date and end_date < today.isoformat())
+    )
 
 app.jinja_env.globals["FREQUENCY_LABELS"] = FREQUENCY_LABELS
 
@@ -470,7 +506,7 @@ def frequency_label(habit, capitalize_first=False):
 
 def is_due_today(habit, today):
     """Determine whether a habit belongs in today's habit list."""
-    if habit.get("status", "active") in INACTIVE_STATUSES:
+    if is_habit_inactive(habit, today):
         return False
 
     today_iso = today.isoformat()
@@ -571,7 +607,7 @@ def _validate_completion_date(value, habit, today):
     if start is not None and selected < start:
         return None, "Completion date cannot be before the habit starts."
 
-    if habit.get("status", "active") in INACTIVE_STATUSES:
+    if is_habit_inactive(habit, today):
         return None, "This habit is inactive."
 
     if current_break(habit, selected):
@@ -693,6 +729,12 @@ def habit_dashboard():
     for habit in habits:
         start_date = habit.get("start_date")
         habit["upcoming"] = bool(start_date) and start_date > today
+        end_date = habit.get("end_date")
+        habit["inactive"] = bool(end_date) and end_date < today
+        if end_date:
+            habit["end_label"] = date.fromisoformat(end_date).strftime(
+                "%B %d, %Y"
+            )
         if start_date:
             habit["start_label"] = date.fromisoformat(start_date).strftime("%B %d, %Y")
         habit["completion_rate_enabled"] = bool(habit.get("completion_rate_enabled", False))
@@ -733,13 +775,23 @@ def habit_dashboard():
     skipped_by_id = {habit["id"]: today in habit.get("skipped_dates", []) for habit in habits}
 
     resume_by_id = {habit["id"]: _resume_date(habit, today_date) for habit in habits}
-    on_break_count = sum(1 for resume_date in resume_by_id.values() if resume_date)
+    on_break_count = sum(
+        bool(resume_by_id[habit["id"]])
+        and not is_habit_inactive(habit, today_date)
+        for habit in habits
+    )
 
     completed_today = sum(completion_by_id[habit["id"]] for habit in todays_habits)
     skipped_today = sum(skipped_by_id[habit["id"]] for habit in todays_habits)
 
     # Skipped habits are neutral: they drop out of today's progress instead of lowering it
     total_habits = len(habits)
+    active_habit_count = sum(
+    not is_habit_inactive(habit, today_date)
+    and not habit["upcoming"]
+    and not current_break(habit, today_date)
+    for habit in habits
+)
     scheduled_today = len(todays_habits) - skipped_today
 
     completion_percentage = (
@@ -787,6 +839,7 @@ def habit_dashboard():
         resume_by_id=resume_by_id,
         on_break_count=on_break_count,
         total_habits=total_habits,
+        active_habit_count=active_habit_count,
         completed_today=completed_today,
         skipped_today=skipped_today,
         scheduled_today=scheduled_today,
@@ -1764,7 +1817,7 @@ def complete_habit(habit_id):
     today = current_app_date()
     today_str = today.isoformat()
 
-    if habit.get("status", "active") in INACTIVE_STATUSES:
+    if is_habit_inactive(habit, today):
         return jsonify({"error": "Habit is inactive"}), 409
 
     if current_break(habit, today):
@@ -1810,6 +1863,9 @@ def uncomplete_habit(habit_id):
     query, habit = _owned_habit(habit_id)
     today = current_app_date()
     today_str = today.isoformat()
+
+    if is_habit_inactive(habit, today):
+        return jsonify({"error": "Habit is inactive"}), 409
 
     current_count = completion_count_on(habit, today)
 
@@ -1926,6 +1982,39 @@ def _parse_goal_settings(value, current_target, frequency):
 
     return settings
 
+def _parse_lifecycle(value, habit):
+    """Validate lifecycle metadata from a habit backup."""
+    try:
+        settings = json.loads(value)
+    except (TypeError, ValueError) as error:
+        raise ValueError("Invalid habit lifecycle settings.") from error
+
+    allowed = {"start_date", "end_date"}
+
+    if not isinstance(settings, dict) or set(settings) - allowed:
+        raise ValueError("Invalid habit lifecycle settings.")
+
+    for field in ("start_date", "end_date"):
+        if field not in settings:
+            continue
+
+        raw_date = settings[field]
+
+        try:
+            parsed = date.fromisoformat(raw_date)
+        except (TypeError, ValueError) as error:
+            raise ValueError("Invalid habit lifecycle date.") from error
+
+        if parsed.isoformat() != raw_date:
+            raise ValueError("Lifecycle dates must use YYYY-MM-DD.")
+
+    start = settings.get("start_date") or habit.get("start_date")
+    end = settings.get("end_date")
+
+    if start and end and end < start:
+        raise ValueError("End date cannot be before the start date.")
+
+    return settings
 
 def _parse_habit_file(payload):
     """Validate a habit file before writing anything to the database."""
@@ -1933,9 +2022,16 @@ def _parse_habit_file(payload):
         io.StringIO(payload.decode("utf-8-sig"), newline=""),
         strict=True,
     )
-    has_goal_settings = reader.fieldnames == [*HABIT_FILE_FIELDS, "count", "goal_settings"]
-    has_counts = reader.fieldnames == [*HABIT_FILE_FIELDS, "count"] or has_goal_settings
-    if reader.fieldnames != HABIT_FILE_FIELDS and not has_counts:
+    fields = list(reader.fieldnames or [])
+    has_lifecycle = bool(fields and fields[-1] == "lifecycle")
+
+    if has_lifecycle:
+        fields.pop()
+
+    has_goal_settings = fields == [*HABIT_FILE_FIELDS, "count", "goal_settings"]
+    has_counts = fields == [*HABIT_FILE_FIELDS, "count"] or has_goal_settings
+
+    if fields != HABIT_FILE_FIELDS and not has_counts:
         raise ValueError("The file must contain the supported habit columns in order.")
 
     details = None
@@ -1952,6 +2048,9 @@ def _parse_habit_file(payload):
         }
         if has_goal_settings:
             current["goal_settings"] = row["goal_settings"]
+
+        if has_lifecycle:
+            current["lifecycle"] = row["lifecycle"]
         if details is not None and current != details:
             raise ValueError("All rows must describe the same habit.")
         details = current
@@ -2027,6 +2126,8 @@ def _parse_habit_file(payload):
                 habit["frequency"],
             )
         )
+    if has_lifecycle:
+        habit.update(_parse_lifecycle(details["lifecycle"], habit))
     return habit
 
 
@@ -2099,6 +2200,16 @@ def export_habit(habit_id):
         fields.append("count")
     if has_goal_settings:
         fields.append("goal_settings")
+    lifecycle = {}
+
+    if habit.get("end_date"):
+        lifecycle["end_date"] = habit["end_date"]
+
+        if habit.get("start_date"):
+            lifecycle["start_date"] = habit["start_date"]
+
+    if lifecycle:
+        fields.append("lifecycle")
 
     details = {
         "habit_id": str(habit["_id"]),
@@ -2123,6 +2234,13 @@ def export_habit(habit_id):
 
         details["goal_settings"] = json.dumps(
             settings,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+
+    if lifecycle:
+        details["lifecycle"] = json.dumps(
+            lifecycle,
             sort_keys=True,
             separators=(",", ":"),
         )
@@ -2164,6 +2282,7 @@ def _goal_decision_query(query, habit):
         "frequency",
         "status",
         "start_date",
+        "end_date",
         "created_at",
         "target",
         "initial_target",
@@ -2322,6 +2441,7 @@ def edit_habit(habit_id):
         "reminder_time": habit.get("reminder_time") or "",
         "reminder_timezone": habit.get("reminder_timezone") or "UTC",
         "start_date": habit.get("start_date") or "",
+        "end_date": habit.get("end_date") or "",
         "when_missed": habit.get("when_missed") or "fail",
         "reminder_weekdays": habit.get("reminder_weekdays") or [],
         "reminder_month_day": habit.get("reminder_month_day") or "",
@@ -2372,6 +2492,18 @@ def edit_habit(habit_id):
         if start_date_error:
             errors.append(start_date_error)
 
+        if "end_date" not in request.form:
+            form["end_date"] = habit.get("end_date") or ""
+
+        end_date, end_date_error = _parse_end_date(
+            form["end_date"],
+            start_date or _habit_start(habit).isoformat(),
+            today,
+            current=habit.get("end_date"),
+        )
+        if end_date_error:
+            errors.append(end_date_error)
+
         when_missed, when_missed_error = _parse_when_missed(form["when_missed"])
         if when_missed_error:
             errors.append(when_missed_error)
@@ -2408,6 +2540,7 @@ def edit_habit(habit_id):
                         "reminder_time": form["reminder_time"] or None,
                         "reminder_timezone": form["reminder_timezone"] or "UTC",
                         "start_date": start_date,
+                        "end_date": end_date,
                         "when_missed": when_missed,
                         "reminder_weekdays": form["reminder_weekdays"],
                         "reminder_month_day": form["reminder_month_day"],
@@ -2511,6 +2644,10 @@ def pause_habit(habit_id):
 
     query, habit = _owned_habit(habit_id)
     today = current_app_date()
+    if is_habit_inactive(habit, today):
+        flash("Inactive habits cannot be paused.", "error")
+        return redirect(url_for("habit_dashboard"))
+
     if current_break(habit, today):
         flash("This habit is already on a break.", "error")
         return redirect(url_for("habit_dashboard"))
@@ -2561,6 +2698,9 @@ def resume_habit(habit_id):
     _validate_habit_form_token()
 
     today = current_app_date()
+    if is_habit_inactive(habit, today):
+        flash("Inactive habits cannot be resumed.", "error")
+        return redirect(url_for("habit_dashboard"))
     if not current_break(habit, today):
         flash("This habit isn't on a break.", "error")
         return redirect(url_for("habit_dashboard"))

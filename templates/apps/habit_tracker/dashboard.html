@@ -291,9 +291,9 @@
 
                     <p class="mt-1 text-sm text-slate-400">
                         {% if on_break_count %}
-                        {{ total_habits - on_break_count }} active · {{ on_break_count }} on a break
+                        {{ active_habit_count }} active · {{ on_break_count }} on a break
                         {% else %}
-                        Active habits
+                        {{ active_habit_count }} active
                         {% endif %}
                     </p>
                 </article>
@@ -922,7 +922,14 @@
 
 
                                 <td class="px-5 py-4">
-                                    {% if resume_date %}
+                                {% if habit.inactive %}
+                                <span class="rounded-full bg-slate-200 px-3 py-1 text-xs font-semibold text-slate-700">
+                                    Inactive
+                                </span>
+                                <p class="mt-2 whitespace-nowrap text-xs text-slate-500">
+                                    Ended on {{ habit.end_label }}
+                                </p>
+                                {% elif resume_date %}
                                     <span
                                         class="rounded-full bg-slate-200 px-3 py-1 text-xs font-semibold text-slate-700">
                                         On break
@@ -963,6 +970,7 @@
                                     {% set menu_id = 'all-actions-' ~ habit.id %}
                                     {{ habit_action_trigger(menu_id, habit.name) }}
                                     <div id="{{ menu_id }}" class="habit-action-popover" popover>
+                                        {% if not habit.inactive %}
                                         {% if resume_date %}
                                         <form method="POST" action="{{ url_for('resume_habit', habit_id=habit.id) }}">
                                             <input type="hidden" name="csrf_token" value="{{ habit_csrf_token }}">
@@ -974,6 +982,7 @@
                                         </form>
                                         {% else %}
                                         {% include 'apps/habit_tracker/_pause_button.html' %}
+                                        {% endif %}
                                         {% endif %}
                                         {% include 'apps/habit_tracker/_export_button.html' %}
                                         <a href="{{ url_for('habit_history', habit_id=habit.id) }}" class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50">
@@ -990,7 +999,6 @@
                                             {{ habit_action_icon("m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11z") }}
                                             Edit
                                         </a>
-
 
                                         <form method="POST"
                                               action="{{ url_for('delete_habit', habit_id=habit.id) }}"
