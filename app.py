@@ -31,7 +31,13 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
-from models import FREQUENCY_CHOICES, FREQUENCY_LABELS, HABIT_FILE_FIELDS, PAUSE_DURATIONS, WHEN_MISSED_CHOICES
+from models import (
+    FREQUENCY_CHOICES,
+    FREQUENCY_LABELS,
+    HABIT_FILE_FIELDS,
+    PAUSE_DURATIONS,
+    WHEN_MISSED_CHOICES,
+)
 from passcode import (
     PASSCODE_MAX_LENGTH,
     PASSCODE_MIN_LENGTH,
@@ -55,6 +61,7 @@ from progress import (
     habit_summary,
     is_habit_day,
     period_start,
+    streak_recovery_candidate,
     target_on,
 )
 from reminders import format_reminder_schedule, validate_reminder_settings
@@ -236,6 +243,7 @@ app.config["PASSCODE_DB_PATH"] = os.getenv("PASSCODE_DB_PATH") or os.path.join(
 )
 
 DEV_CLOCK_SESSION_KEY = "dev_clock_date"
+INITIAL_STREAK_RECOVERY_TOKENS = 5
 
 
 def dev_time_travel_enabled():
@@ -712,6 +720,8 @@ def habit_dashboard():
 
     today_date = current_app_date()
     today = today_date.isoformat()
+    user = _authenticated_user(get_db()["users"])
+    streak_recovery_tokens = _get_streak_recovery_tokens(user)
     progress_period = _selected_progress_period()
     goal_suggestions = []
     for habit in habits:
@@ -848,6 +858,7 @@ def habit_dashboard():
         progress_periods=VALID_PROGRESS_PERIODS,
         # One slide per habit in the Current Streak panel, in the same order as All My Habits.
         streak_slides=[{"habit": habit, **habit_streak(habit, today_date)} for habit in habits],
+        streak_recovery_tokens=streak_recovery_tokens,
         today=today,
         habit_csrf_token=_habit_form_token(),
         notifications=notifications,
@@ -948,6 +959,7 @@ def _create_user(users, username, email, password):
                 "email": email,
                 "password": generate_password_hash(password),
                 "created_at": datetime.utcnow(),
+                "streak_recovery_tokens": INITIAL_STREAK_RECOVERY_TOKENS,
             }
         )
     except DuplicateKeyError:
@@ -996,6 +1008,20 @@ def _authenticated_user(users):
         user_filter = {"$or": [{"_id": ObjectId(user_id)}, {"email": user_email}]}
     return users.find_one(user_filter)
 
+def _get_streak_recovery_tokens(user):
+    """Return the user's recovery token balance."""
+    if user is None:
+        return 0
+
+    return user.get(
+        "streak_recovery_tokens",
+        INITIAL_STREAK_RECOVERY_TOKENS,
+    )
+
+def _run_recovery_transaction(db, operation):
+    """Apply token deduction and streak recovery in one transaction."""
+    with db.client.start_session() as mongo_session:
+        return mongo_session.with_transaction(operation)
 
 # text size options (cookie value -> label shown on the settings page)
 TEXT_SIZES = {
@@ -1892,6 +1918,98 @@ def uncomplete_habit(habit_id):
         }
     ), 200
 
+@app.route("/habits/<habit_id>/recover-streak", methods=["POST"])
+def recover_streak(habit_id):
+    """Spend one recovery token to restore an owned habit's streak."""
+    if not session.get("user_id") or not session.get("user_email"):
+        return jsonify({"error": "Login required"}), 401
+
+    _validate_habit_form_token()
+
+    query, _ = _owned_habit(habit_id)
+    today = current_app_date()
+    requested_period = request.form.get("period")
+
+    if not requested_period:
+        return jsonify({"error": "Choose a recovery period"}), 400
+
+    db = get_db()
+    users = db["users"]
+    habits = db["habits"]
+
+    user = _authenticated_user(users)
+
+    if user is None:
+        return jsonify({"error": "User account not found"}), 404
+
+    user_query = {
+        "_id": user["_id"],
+        "email": session["user_email"],
+    }
+
+    def apply_recovery(mongo_session):
+        options = (
+            {"session": mongo_session}
+            if mongo_session is not None
+            else {}
+        )
+
+        habit = habits.find_one(query, **options)
+        account = users.find_one(user_query, **options)
+
+        if habit is None or account is None:
+            return {"error": "Habit or account not found"}, 404
+
+        candidate = streak_recovery_candidate(habit, today)
+
+        if candidate is None or candidate != requested_period:
+            return {"error": "This streak is no longer eligible for recovery"}, 409
+
+        balance = _get_streak_recovery_tokens(account)
+
+        if balance <= 0:
+            return {"error": "No recovery tokens remaining"}, 409
+
+        remaining = balance - 1
+
+        habits.update_one(
+            query,
+            {"$addToSet": {"recovered_periods": candidate}},
+            **options,
+        )
+
+        users.update_one(
+            user_query,
+            {"$set": {"streak_recovery_tokens": remaining}},
+            **options,
+        )
+
+        updated_habit = habits.find_one(query, **options)
+        streak = habit_streak(updated_habit, today)
+
+        return {
+            "habit_id": habit_id,
+            "recovered_period": candidate,
+            "current_streak": streak["current_streak"],
+            "longest_streak": streak["longest_streak"],
+            "remaining_tokens": remaining,
+            "message": (
+                f"Streak recovered! You have {remaining} "
+                "recovery tokens remaining."
+            ),
+        }, 200
+
+    try:
+        payload, status_code = _run_recovery_transaction(
+            db, apply_recovery
+        )
+    except PyMongoError:
+        app.logger.exception("Streak recovery transaction failed")
+        return jsonify({
+            "error": "Unable to recover streak. Please try again."
+        }), 503
+
+    return jsonify(payload), status_code
 
 def _parse_history_row(row):
     if row["completed_date"]:

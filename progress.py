@@ -383,6 +383,9 @@ def habit_periods(habit, today):
         today = habit_end
     frequency = _frequency(habit)
     counts = _completion_counts(habit)
+    recovered_periods = {
+        _as_date(value) for value in habit.get("recovered_periods") or []
+    }
     if habit_end is not None:
         counts = {
             day: count
@@ -438,6 +441,7 @@ def habit_periods(habit, today):
                 "skipped": skipped,
                 "target": period_target,
                 "status": status,
+                "recovered": status == "missed" and start in recovered_periods,
             }
         )
         start = next_start
@@ -467,16 +471,47 @@ def habit_completion_rate(habit, today, period_count=7):
 
 
 def streaks(periods):
-    """Return ``(current, longest)`` streak lengths, counted in periods."""
+    """Return current and longest streaks, preserving recovered periods."""
     current = longest = 0
     for period in periods:
         if period["status"] == "met":
             current += 1
             longest = max(longest, current)
-        elif period["status"] == "missed":
+        elif period["status"] == "missed" and not period.get("recovered"):
             current = 0
     return current, longest
 
+def streak_recovery_candidate(habit, today):
+    """Return the most recent recoverable missed period, if one exists."""
+    if habit.get("status", "active") in ("paused", "archived", "expired"):
+        return None
+
+    habit_end = habit_end_day(habit)
+    if habit_end is not None and habit_end < today:
+        return None
+
+    if current_break(habit, today):
+        return None
+
+    periods = habit_periods(habit, today)
+    ended_periods = [
+        period for period in periods if period["end"] < today
+    ]
+
+    if not ended_periods:
+        return None
+
+    candidate = ended_periods[-1]
+
+    if candidate["status"] != "missed" or candidate.get("recovered"):
+        return None
+
+    previous_streak, _ = streaks(ended_periods[:-1])
+
+    if previous_streak == 0:
+        return None
+
+    return candidate["start"].isoformat()
 
 def habit_streak(habit, today, recent_count=7):
     """Return one habit's current streak, for the Dashboard streak panel and history page.
@@ -503,6 +538,7 @@ def habit_streak(habit, today, recent_count=7):
         "starts_on": start_day if not periods and start_day and start_day > today else None,
         "today_status": periods[-1]["status"] if periods else None,
         "recent": periods[-recent_count:],
+        "recovery_candidate": streak_recovery_candidate(habit, today),
     }
 
 
@@ -565,6 +601,8 @@ def build_habit_history(habit, today, *, overdue=False):
                 label = "In progress"
             else:
                 continue
+        elif period.get("recovered"):
+            label = "Recovered"
         else:
             label = status_labels[status]
 
