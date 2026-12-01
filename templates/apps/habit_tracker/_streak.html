@@ -7,6 +7,7 @@
     'paused': 'On break',
     'missed': 'Missed',
     'in_progress': 'In progress',
+    'recovered': 'Recovered',
 } %}
 
 {% macro period_label(period, unit) -%}
@@ -34,6 +35,8 @@ Consecutive {{ unit }}s where you hit your target.
 {% set now = this_period(streak.unit) %}
 {%- if streak.starts_on -%}
 Starts {{ streak.starts_on.strftime('%b %d') }}
+{%- elif streak.get('recovery_candidate') -%}
+Your streak is eligible for recovery
 {%- elif streak.today_status == 'met' -%}
 In a row, including {{ now }}
 {%- elif streak.today_status == 'skipped' -%}
@@ -50,15 +53,27 @@ Check in {{ now }} to start a streak
 {#- Row of colored cells, oldest first. Uses the .habit-history-* styles from habit-tracker.css. -#}
 {% macro track_record(periods, unit, habit_name, description, extra_class='') -%}
 {% set status_counts = [] %}
+
 {% for status, label in status_labels.items() %}
-{% set total = periods|selectattr('status', 'equalto', status)|list|length %}
-{% if total %}{% set _ = status_counts.append(total ~ ' ' ~ label|lower) %}{% endif %}
+    {% set matching = [] %}
+    {% for period in periods %}
+        {% set display_status = 'recovered' if period.get('recovered') else period.status %}
+        {% if display_status == status %}
+            {% set _ = matching.append(period) %}
+        {% endif %}
+    {% endfor %}
+    {% set total = matching|length %}
+    {% if total %}
+        {% set _ = status_counts.append(total ~ ' ' ~ label|lower) %}
+    {% endif %}
 {% endfor %}
+
 <div class="habit-history {{ extra_class }}" role="img"
      aria-label="{{ habit_name }}, {{ description }} by {{ unit }}: {{ status_counts|join(', ') or 'no history yet' }}">
     {% for period in periods %}
-    <span class="habit-history-cell habit-history-{{ period.status }} habit-history-{{ unit }}"
-          title="{{ period_label(period, unit) }}: {{ status_labels[period.status] }}"></span>
+        {% set display_status = 'recovered' if period.get('recovered') else period.status %}
+        <span class="habit-history-cell habit-history-{{ display_status }} habit-history-{{ unit }}"
+              title="{{ period_label(period, unit) }}: {{ status_labels[display_status] }}"></span>
     {% endfor %}
 </div>
 {%- endmacro %}

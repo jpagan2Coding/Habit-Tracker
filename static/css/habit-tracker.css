@@ -105,6 +105,16 @@
     background: #cbd5e1;
 }
 
+/* Recovered periods preserve a streak without counting as completed. */
+.habit-history-recovered {
+    background: repeating-linear-gradient(
+        45deg,
+        #7e22ce 0 2px,
+        #e9d5ff 2px 5px
+    );
+    border-color: #7e22ce;
+}
+
 /* Hatched so a break reads differently from a missed (solid gray) period. */
 .habit-history-paused {
     background: repeating-linear-gradient(45deg, #94a3b8 0 2px, #f1f5f9 2px 5px);

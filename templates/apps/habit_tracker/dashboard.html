@@ -336,6 +336,12 @@
                         </div>
                         <h2 id="streak-panel-heading" class="sr-only">Current Streak</h2>
                         <span class="flex-1" aria-hidden="true"></span>
+                        <span id="streak-recovery-balance"
+                            class="shrink-0 text-xs font-semibold text-purple-600"
+                            title="Recovery tokens available across all habits">
+                            {{ streak_recovery_tokens }}
+                            {{ 'token' if streak_recovery_tokens == 1 else 'tokens' }}
+                        </span>
                         {% if streak_slides|length > 1 %}
                         <div class="flex shrink-0 items-center gap-1">
                             <button type="button" data-streak-prev aria-controls="streak-track"
@@ -384,10 +390,112 @@
 
                             {% set note = streak_note(slide) %}
                             <p class="mt-1 truncate text-sm text-slate-400" title="{{ note }}" data-streak-note>{{ note }}</p>
+                            {% if slide.recovery_candidate %}
+                            <div class="mt-3">
+                                {% if streak_recovery_tokens > 0 %}
+                                <form method="post"
+                                    action="{{ url_for('recover_streak', habit_id=slide.habit.id) }}"
+                                    data-habit-name="{{ slide.habit.name }}"
+                                    data-streak-recovery-form>
+                                    <input type="hidden" name="csrf_token"
+                                        value="{{ habit_csrf_token }}">
+                                    <input type="hidden" name="period"
+                                        value="{{ slide.recovery_candidate }}">
+
+                                    <button type="submit"
+                                            class="w-full rounded-lg bg-purple-50 px-3 py-2
+                                                text-xs font-semibold text-purple-700
+                                                hover:bg-purple-100 disabled:opacity-50">
+                                        Recover Streak · 1 Token
+                                    </button>
+                                </form>
+                                {% else %}
+                                <p class="text-xs font-medium text-slate-500">
+                                    No recovery tokens remaining.
+                                </p>
+                                {% endif %}
+                            </div>
+                            {% endif %}
                         </div>
                         {% endfor %}
                     </div>
                     <p data-streak-live class="sr-only" aria-live="polite"></p>
+                    <p id="streak-recovery-message"
+                        role="status"
+                        aria-live="polite"
+                        class="mt-2 text-sm font-medium"
+                        hidden></p>
+                    <dialog id="streak-recovery-dialog"
+                        aria-labelledby="recovery-dialog-heading"
+                        aria-describedby="recovery-dialog-description"
+                        class="m-auto w-[calc(100%-2rem)] max-w-md
+                            rounded-2xl border border-slate-200 bg-white p-6
+                            shadow-xl backdrop:bg-slate-900/50">
+
+                    <div class="mb-4 flex h-12 w-12 items-center justify-center
+                                rounded-xl bg-purple-50 text-purple-600">
+                        <svg aria-hidden="true" class="h-6 w-6" fill="none"
+                            stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round"
+                                stroke-linejoin="round"
+                                stroke-width="2"
+                                d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z
+                                    M9 12l2 2 4-4"/>
+                        </svg>
+                    </div>
+
+                    <h2 id="recovery-dialog-heading"
+                        class="text-xl font-bold text-slate-900">
+                        Recover your streak?
+                    </h2>
+
+                    <p id="recovery-dialog-description"
+                    class="mt-2 text-sm text-slate-500">
+                        Use one recovery token to restore your streak for
+                        <strong id="recovery-habit-name"
+                                class="text-slate-700"></strong>.
+                        This action cannot be undone.
+                    </p>
+
+                    <div class="mt-5 space-y-3 rounded-xl bg-slate-50 p-4">
+                        <div class="flex justify-between text-sm">
+                            <span class="text-slate-600">Recovery cost</span>
+                            <span class="font-semibold text-slate-900">
+                                1 token
+                            </span>
+                        </div>
+
+                        <div class="flex justify-between border-t
+                                    border-slate-200 pt-3 text-sm">
+                            <span class="text-slate-600">
+                                Tokens remaining after recovery
+                            </span>
+                            <span class="font-bold text-purple-600">
+                                {{ [streak_recovery_tokens - 1, 0]|max }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="mt-6 flex gap-3">
+                        <button type="button"
+                                id="cancel-streak-recovery"
+                                autofocus
+                                class="flex-1 rounded-lg border border-slate-300
+                                    px-4 py-2.5 text-sm font-semibold
+                                    text-slate-700 hover:bg-slate-50">
+                            Cancel
+                        </button>
+
+                        <button type="button"
+                                id="confirm-streak-recovery"
+                                class="flex-1 rounded-lg bg-purple-600
+                                    px-4 py-2.5 text-sm font-semibold
+                                    text-white hover:bg-purple-700
+                                    disabled:opacity-50">
+                            Recover Streak
+                        </button>
+                    </div>
+                </dialog>
                     {% else %}
                     <p class="text-sm font-medium text-slate-500">Current Streak</p>
                     <p class="mt-2 text-3xl font-bold text-purple-600">—</p>
@@ -1115,6 +1223,145 @@ document.querySelectorAll(".complete-habit-form").forEach(form => {
         }
     });
 });
+(function () {
+    const dialog = document.getElementById("streak-recovery-dialog");
+
+    if (!dialog) {
+        return;
+    }
+
+    const confirmButton = document.getElementById("confirm-streak-recovery");
+    const cancelButton = document.getElementById("cancel-streak-recovery");
+    const habitName = document.getElementById("recovery-habit-name");
+    const message = document.getElementById("streak-recovery-message");
+
+    let pendingForm = null;
+    let recoveryInProgress = false;
+
+    document.querySelectorAll("[data-streak-recovery-form]").forEach(form => {
+        form.addEventListener("submit", event => {
+            event.preventDefault();
+
+            if (recoveryInProgress) {
+                return;
+            }
+
+            pendingForm = form;
+            habitName.textContent = form.dataset.habitName;
+            dialog.showModal();
+        });
+    });
+
+    cancelButton.addEventListener("click", () => {
+        dialog.close();
+    });
+
+    dialog.addEventListener("close", () => {
+        pendingForm = null;
+    });
+
+    dialog.addEventListener("click", event => {
+        if (event.target === dialog) {
+            const bounds = dialog.getBoundingClientRect();
+
+            if (
+                event.clientX < bounds.left ||
+                event.clientX > bounds.right ||
+                event.clientY < bounds.top ||
+                event.clientY > bounds.bottom
+            ) {
+                dialog.close();
+            }
+        }
+    });
+
+    confirmButton.addEventListener("click", async () => {
+        if (!pendingForm || recoveryInProgress) {
+            return;
+        }
+
+        const form = pendingForm;
+        const button = form.querySelector("button");
+
+        recoveryInProgress = true;
+        button.disabled = true;
+        confirmButton.disabled = true;
+
+        dialog.close();
+
+        try {
+            const response = await fetch(form.action, {
+                method: "POST",
+                body: new FormData(form),
+                credentials: "same-origin"
+            });
+
+            const result = await response.json().catch(() => ({}));
+
+            if (response.ok && result.message) {
+                try {
+                    sessionStorage.setItem(
+                        "streak-recovery-success",
+                        result.message
+                    );
+                } catch (error) {
+                    message.textContent = result.message;
+                    message.classList.remove("text-red-700");
+                    message.classList.add("text-green-700");
+                    message.hidden = false;
+
+                    // Refresh to synchronize all habit slides.
+                }
+
+                window.location.reload();
+                return;
+            }
+
+            message.textContent =
+                result.error || "Unable to recover streak.";
+            message.classList.remove("text-green-700");
+            message.classList.add("text-red-700");
+            message.hidden = false;
+
+        } catch (error) {
+            message.textContent =
+                "Unable to confirm recovery. Refresh before trying again.";
+            message.classList.remove("text-green-700");
+            message.classList.add("text-red-700");
+            message.hidden = false;
+        } finally {
+            recoveryInProgress = false;
+            button.disabled = false;
+            confirmButton.disabled = false;
+        }
+    });
+})();
+(function () {
+    const message = document.getElementById(
+        "streak-recovery-message"
+    );
+
+    if (!message) {
+        return;
+    }
+
+    try {
+        const successMessage = sessionStorage.getItem(
+            "streak-recovery-success"
+        );
+
+        if (successMessage) {
+            sessionStorage.removeItem("streak-recovery-success");
+
+            message.textContent = successMessage;
+            message.classList.remove("text-red-700");
+            message.classList.add("text-green-700");
+            message.hidden = false;
+        }
+    } catch (error) {
+        // Recovery feedback storage is only a convenience.
+    }
+})();
 </script>
 {% endblock %}
 

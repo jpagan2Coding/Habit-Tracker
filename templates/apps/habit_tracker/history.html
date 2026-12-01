@@ -61,9 +61,11 @@
         <p class="mt-4 text-xs text-slate-500">
             <strong class="font-semibold text-slate-600">How streaks count:</strong>
             {{ streak_definition(streak.unit) }}
-            Missing a {{ streak.unit }} resets the streak to 0. Skipped {{ streak.unit }}s and breaks
-            neither break nor extend it, and {{ this_period(streak.unit) }} only counts once you reach
-            your target.
+            Missing a {{ streak.unit }} resets the streak to 0.
+            Recovery tokens can restore an eligible missed streak.
+            Recovered {{ streak.unit }}s, skipped {{ streak.unit }}s, and breaks
+            neither break nor extend it, and {{ this_period(streak.unit) }}
+            only counts once you reach your target.
         </p>
     </section>
 
@@ -115,6 +117,7 @@
         {% set status_classes = {
             'Completed': 'bg-[var(--color-teal-soft)] text-[color:var(--color-teal)]',
             'Missed': 'bg-red-50 text-red-700',
+            'Recovered': 'bg-purple-50 text-purple-700',
             'Skipped': 'bg-slate-100 text-slate-600',
             'Overdue': 'bg-amber-50 text-amber-700',
             'Paused': 'bg-blue-50 text-blue-700',
