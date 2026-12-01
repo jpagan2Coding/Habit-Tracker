@@ -196,6 +196,15 @@ def reminder_due(habit, now_utc=None):
         return None
     return f"{occurrence_date.isoformat()}:{habit.get('reminder_time')}"
 
+NOTE_PREVIEW_LENGTH = 120
+
+
+def reminder_note(habit):
+    """Return a habit's notes for a notification, shortened if needed, or "" if it has none."""
+    note = " ".join((habit.get("description") or "").split())
+    if len(note) > NOTE_PREVIEW_LENGTH:
+        note = note[: NOTE_PREVIEW_LENGTH - 1].rstrip() + "…"
+    return note
 
 def send_due_reminders(database, now_utc=None):
     """Send due reminders once and return the number sent.
@@ -228,11 +237,18 @@ def send_due_reminders(database, now_utc=None):
         occurrence_key = reminder_due(habit, now_utc)
         if not occurrence_key:
             continue
+        note = reminder_note(habit)
+        message = f"Reminder: {habit['name']} is scheduled now."
+        push_body = habit["name"]
+        if note:
+            message = f"{message} Note: {note}"
+            push_body = f"{habit['name']}: {note}"
+
         notification = {
             "user_email": habit.get("user_email"),
             "habit_id": habit["_id"],
             "habit_name": habit["name"],
-            "message": f"Reminder: {habit['name']} is scheduled now.",
+            "message": message,
             "url": "/dashboard",
             "occurrence_key": occurrence_key,
             "created_at": datetime.utcnow(),
@@ -263,7 +279,7 @@ def send_due_reminders(database, now_utc=None):
                 data=json.dumps(
                     {
                         "title": "Habit reminder",
-                        "body": habit["name"],
+                        "body": push_body,
                         "url": f"/dashboard?habit={habit['_id']}",
                     }
                 ),
